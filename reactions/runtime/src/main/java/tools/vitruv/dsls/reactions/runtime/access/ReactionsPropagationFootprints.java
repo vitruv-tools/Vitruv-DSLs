@@ -1,7 +1,9 @@
-package tools.vitruv.dsls.reactions.runtime.locking;
+package tools.vitruv.dsls.reactions.runtime.access;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +61,11 @@ public final class ReactionsPropagationFootprints {
   private final AtomicLong misses = new AtomicLong();
   private final AtomicLong analysisNanos = new AtomicLong();
 
+  /**
+   * Creates a new analysis object for the given specifications.
+   *
+   * @param specifications {@link Iterable} of {@link ChangePropagationSpecification}s
+   */
   public ReactionsPropagationFootprints(
       Iterable<? extends ChangePropagationSpecification> specifications) {
     this.specifications = new ArrayList<>();
@@ -101,14 +108,30 @@ public final class ReactionsPropagationFootprints {
     return computed;
   }
 
+  /**
+   * Returns the number of hits in the footprint caches.
+   *
+   * @return long
+   */
   public long cacheHits() {
     return hits.get();
   }
 
+  /**
+   * Returns the number of misses and inserts in the footprint caches.
+   *
+   * @return long
+   */
   public long cacheMisses() {
     return misses.get();
   }
 
+  /**
+   * Returns the time to compute all entries that exist in the footprint caches,
+   * in milliseconds.
+   *
+   * @return long
+   */
   public long analysisMillis() {
     return analysisNanos.get() / 1_000_000;
   }
@@ -121,14 +144,14 @@ public final class ReactionsPropagationFootprints {
 
   /** The trigger of a single reaction (cached). */
   public ReactionTrigger triggerOf(Reaction reaction) {
-    return triggers.computeIfAbsent(reaction.getClass(), c -> analyzer(c).analyzeTrigger(c));
+    return triggers.computeIfAbsent(reaction.getClass(), c -> analyzer(c).extractTriggerFrom(c));
   }
 
   // ------------------------------------------------------------------ computation
 
   private PropagationFootprint compute(EChange<EObject> change, boolean transitive) {
-    Set<String> unanalyzedMetamodels = new TreeSet<>();
-    ArrayDeque<AnalyzedReaction> todo = new ArrayDeque<>();
+    Set<String> metamodelsToAnalyze = new TreeSet<>();
+    ArrayDeque<AnalyzedReaction> reactionsToAnalyze = new ArrayDeque<>();
 
     String changedNsUri = nsUriOf(change);
     for (ChangePropagationSpecification specification : specifications) {
@@ -138,16 +161,16 @@ public final class ReactionsPropagationFootprints {
       if (specification instanceof AbstractReactionsChangePropagationSpecification reactions) {
         for (Reaction reaction : reactions.getReactions()) {
           if (triggerOf(reaction).matches(change)) {
-            todo.add(analyzed(specification, reaction));
+            reactionsToAnalyze.add(analyzed(specification, reaction));
           }
         }
       } else {
-        unanalyzedMetamodels.addAll(metamodelsOf(specification));
+        metamodelsToAnalyze.addAll(metamodelsOf(specification));
       }
     }
 
-    return transitive ? closure(todo, unanalyzedMetamodels)
-        : toFootprint(new LinkedHashSet<>(todo), unanalyzedMetamodels);
+    return transitive ? closure(reactionsToAnalyze, metamodelsToAnalyze)
+        : toFootprint(new LinkedHashSet<>(reactionsToAnalyze), metamodelsToAnalyze);
   }
 
   /**
@@ -156,8 +179,8 @@ public final class ReactionsPropagationFootprints {
    */
   public PropagationFootprint footprintOfReaction(Reaction reaction) {
     for (ChangePropagationSpecification specification : specifications) {
-      if (specification instanceof AbstractReactionsChangePropagationSpecification reactions
-          && reactions.getReactions().contains(reaction)) {
+      if (specification instanceof AbstractReactionsChangePropagationSpecification reactionSpec
+          && reactionSpec.getReactions().contains(reaction)) {
         ArrayDeque<AnalyzedReaction> start = new ArrayDeque<>();
         start.add(analyzed(specification, reaction));
         return closure(start, new TreeSet<>());
@@ -190,12 +213,7 @@ public final class ReactionsPropagationFootprints {
           continue;
         }
         if (specification instanceof AbstractReactionsChangePropagationSpecification reactions) {
-          for (Reaction reaction : reactions.getReactions()) {
-            AnalyzedReaction candidate = analyzed(specification, reaction);
-            if (!reached.contains(candidate) && mayTrigger(next, candidate)) {
-              todo.add(candidate);
-            }
-          }
+          todo.addAll(extend(reactions, reached, next));
         } else {
           unanalyzedMetamodels.addAll(metamodelsOf(specification));
         }
@@ -204,19 +222,33 @@ public final class ReactionsPropagationFootprints {
     return toFootprint(reached, unanalyzedMetamodels);
   }
 
+  private Collection<AnalyzedReaction> extend(
+      AbstractReactionsChangePropagationSpecification reactions,
+      Set<AnalyzedReaction> reached,
+      AnalyzedReaction next) {
+    Set<AnalyzedReaction> candidates = new HashSet<>();
+    for (Reaction reaction : reactions.getReactions()) {
+      AnalyzedReaction candidate = analyzed(reactions, reaction);
+      if (!reached.contains(candidate) && mayTrigger(next, candidate)) {
+        candidates.add(candidate);
+      }
+    }
+    return candidates;
+  }
+
   private AnalyzedReaction analyzed(ChangePropagationSpecification specification,
       Reaction reaction) {
     return new AnalyzedReaction(specification, reaction, triggerOf(reaction),
         summaryOf(reaction));
   }
 
-  /** Whether the writes of {@code writer} touch a metamodel {@code specification} reacts to. */
+  /** Whether the writes of {@code writer} affect a metamodel {@code specification} reacts to. */
   private boolean mayReactTo(ChangePropagationSpecification specification,
       AnalyzedReaction writer) {
-    Set<String> written = writtenMetamodels(writer);
-    return written.contains("*")
+    Set<String> writtenMetamodels = writtenMetamodels(writer);
+    return writtenMetamodels.contains("*")
         || specification.getSourceMetamodelDescriptor().getNsUris().stream()
-            .anyMatch(written::contains);
+            .anyMatch(writtenMetamodels::contains);
   }
 
   private Set<String> writtenMetamodels(AnalyzedReaction writer) {
@@ -226,7 +258,7 @@ public final class ReactionsPropagationFootprints {
     s.writtenClasses.forEach(c -> result.add(c.getEPackage().getNsURI()));
     s.createdClasses.forEach(c -> result.add(c.getEPackage().getNsURI()));
     s.deletedClasses.forEach(c -> result.add(c.getEPackage().getNsURI()));
-    if (s.unknownWrite || s.unknownDelete || s.persists) {
+    if (s.unknownWrite || s.unknownDelete || s.persistsResources) {
       result.addAll(metamodelsOf(writer.specification()));
     }
     return result;
@@ -238,11 +270,24 @@ public final class ReactionsPropagationFootprints {
     if (s.unknownWrite) {
       return true;
     }
+    if (mayTriggerOnFeatureChange(s, trigger)) {
+      return true;
+    }
+    if (mayTriggerOnExistenceChange(s, trigger)) {
+      return true;
+    }
+    return s.persistsResources && (trigger.changeType().isAssignableFrom(InsertRootEObject.class)
+        || trigger.changeType().isAssignableFrom(RemoveRootEObject.class));
+  }
+
+  private boolean mayTriggerOnFeatureChange(AccessSummary s, ReactionTrigger trigger) {
+    // Known feature writes
     for (AccessSummary.FeatureWrite write : s.featureWrites) {
       if (trigger.mayBeTriggeredBy(write, index)) {
         return true;
       }
     }
+    // Any feature write from some writing EClass
     for (EClass eClass : s.writtenClasses) {
       for (EStructuralFeature feature : eClass.getEAllStructuralFeatures()) {
         if (trigger.mayBeTriggeredBy(new AccessSummary.FeatureWrite(feature, eClass, null,
@@ -251,23 +296,27 @@ public final class ReactionsPropagationFootprints {
         }
       }
     }
+    return false;
+  }
+
+  private boolean mayTriggerOnExistenceChange(AccessSummary s, ReactionTrigger trigger) {
+    // Creation Change
     for (EClass created : s.createdClasses) {
       if (trigger.mayBeTriggeredByExistenceChange(created, CreateEObject.class, index)) {
         return true;
       }
     }
+    // Delete or remove change of a model element of some known class
     for (EClass deleted : s.deletedClasses) {
       if (trigger.mayBeTriggeredByExistenceChange(deleted, DeleteEObject.class, index)
           || trigger.mayBeTriggeredByExistenceChange(deleted, RemoveRootEObject.class, index)) {
         return true;
       }
     }
-    if (s.unknownDelete && (trigger.changeType().isAssignableFrom(DeleteEObject.class)
-        || DeleteEObject.class.isAssignableFrom(trigger.changeType()))) {
-      return true;
-    }
-    return s.persists && (trigger.changeType().isAssignableFrom(InsertRootEObject.class)
-        || trigger.changeType().isAssignableFrom(RemoveRootEObject.class));
+    // Delete from some unknown EClass
+    return
+        (s.unknownDelete && (trigger.changeType().isAssignableFrom(DeleteEObject.class)
+        || DeleteEObject.class.isAssignableFrom(trigger.changeType())));
   }
 
   private PropagationFootprint toFootprint(Set<AnalyzedReaction> reached,
@@ -288,7 +337,7 @@ public final class ReactionsPropagationFootprints {
       s.deletedClasses.forEach(c -> writes.add("c:" + AccessSummary.classKey(c)));
       s.correspondenceReads.forEach(t -> reads.add("corr:" + t));
       s.correspondenceWrites.forEach(t -> writes.add("corr:" + t));
-      if (s.persists) {
+      if (s.persistsResources) {
         writes.add("res");
       }
       if (s.unknownRead) {
@@ -339,7 +388,7 @@ public final class ReactionsPropagationFootprints {
     if (kindA.equals("f") && kindB.equals("f")) {
       return false; // different features never share a slot
     }
-    return index.overlap(classOf(a), classOf(b));
+    return index.classesOverlap(classOf(a), classOf(b));
   }
 
   private boolean correspondencesConflict(String a, String b) {
@@ -356,7 +405,7 @@ public final class ReactionsPropagationFootprints {
     if (classKeyA.equals("*") || classKeyB.equals("*")) {
       return true;
     }
-    return index.overlap(eClass(classKeyA), eClass(classKeyB));
+    return index.classesOverlap(eClass(classKeyA), eClass(classKeyB));
   }
 
   private static String metamodelOf(String key) {

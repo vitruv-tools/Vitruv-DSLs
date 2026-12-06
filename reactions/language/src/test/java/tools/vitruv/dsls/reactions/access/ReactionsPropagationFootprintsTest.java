@@ -1,4 +1,4 @@
-package tools.vitruv.dsls.reactions.locking;
+package tools.vitruv.dsls.reactions.access;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.hasItem;
@@ -29,10 +29,9 @@ import org.junit.jupiter.api.io.TempDir;
 import tools.vitruv.change.atomic.EChange;
 import tools.vitruv.change.atomic.TypeInferringAtomicEChangeFactory;
 import tools.vitruv.change.propagation.ChangePropagationSpecification;
-import tools.vitruv.dsls.reactions.runtime.locking.FootprintReport;
-import tools.vitruv.dsls.reactions.runtime.reactions.Reaction;
-import tools.vitruv.dsls.reactions.runtime.locking.PropagationFootprint;
-import tools.vitruv.dsls.reactions.runtime.locking.ReactionsPropagationFootprints;
+import tools.vitruv.dsls.reactions.runtime.access.FootprintReport;
+import tools.vitruv.dsls.reactions.runtime.access.PropagationFootprint;
+import tools.vitruv.dsls.reactions.runtime.access.ReactionsPropagationFootprints;
 import tools.vitruv.dsls.reactions.tests.ReactionsLanguageInjectorProvider;
 import tools.vitruv.dsls.reactions.tests.TestReactionsCompiler;
 
@@ -92,7 +91,7 @@ class ReactionsPropagationFootprintsTest {
     assertThat(footprint.readKeys(), hasItem("corr:*|" + MM + "#Root|" + MM + "#Root"));
     // the helper SimpleChangesTestsExecutionMonitor is analyzed, not treated as opaque
     assertThat(footprint.summary().getOpaqueCalls().toString(),
-        footprint.summary().isUnknownWrite(), is(false));
+        footprint.summary().hasUnknownWrite(), is(false));
     assertThat(footprint.writeKeys(), not(hasItem("mm:" + MM)));
   }
 
@@ -161,14 +160,15 @@ class ReactionsPropagationFootprintsTest {
     var writesAllNonRoots = footprint(Set.of(), Set.of("c:" + MM + "#NonRoot"));
     var readsNonRootFeature = footprint(Set.of(featureKey(nonRootFeature)), Set.of());
     var readsRootFeature = footprint(Set.of(featureKey(rootFeature)), Set.of());
+    assertKeyConflict(true, writesAllNonRoots, readsNonRootFeature);
+    assertKeyConflict(false, writesAllNonRoots, readsRootFeature);
+
     var writesCorrespondence = footprint(Set.of(),
         Set.of("corr:t|" + MM + "#Root|" + MM + "#NonRoot"));
     var readsSwapped = footprint(Set.of("corr:t|" + MM + "#NonRoot|" + MM + "#Root"), Set.of());
     var readsOtherTag = footprint(Set.of("corr:u|" + MM + "#NonRoot|" + MM + "#Root"), Set.of());
     var readsAnyTag = footprint(Set.of("corr:*|" + MM + "#NonRoot|" + MM + "#Root"), Set.of());
 
-    assertKeyConflict(true, writesAllNonRoots, readsNonRootFeature);
-    assertKeyConflict(false, writesAllNonRoots, readsRootFeature);
     assertKeyConflict(true, writesCorrespondence, readsSwapped);
     assertKeyConflict(false, writesCorrespondence, readsOtherTag);
     assertKeyConflict(true, writesCorrespondence, readsAnyTag);
@@ -184,6 +184,7 @@ class ReactionsPropagationFootprintsTest {
   @Test
   void report() throws IOException {
     FootprintReport.Result result = FootprintReport.analyze(specifications);
+    assertEquals(190, result.pairs());
     Path out = Path.of("target", "access-analysis");
     Files.createDirectories(out);
     List<String> lines = new ArrayList<>();

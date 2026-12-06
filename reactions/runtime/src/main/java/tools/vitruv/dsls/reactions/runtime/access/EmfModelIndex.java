@@ -1,4 +1,4 @@
-package tools.vitruv.dsls.reactions.runtime.locking;
+package tools.vitruv.dsls.reactions.runtime.access;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -25,7 +25,7 @@ final class EmfModelIndex {
   /** Accessor kinds of generated EMF methods. */
   enum AccessorKind { GET, SET, UNSET, IS_SET }
 
-  record Accessor(EStructuralFeature feature, AccessorKind kind) { }
+  record Accessor(EStructuralFeature feature, AccessorKind kind) {}
 
   synchronized void refresh() {
     classesByInstanceClass = null;
@@ -110,7 +110,9 @@ final class EmfModelIndex {
     });
   }
 
-  /** The EClasses of the given class and all its (known) subclasses. */
+  /**
+   * Returns the EClasses of the given class and all its (known) subclasses.
+   */
   synchronized List<EClass> withSubclasses(EClass eClass) {
     ensureIndexed();
     List<EClass> result = new ArrayList<>();
@@ -119,22 +121,21 @@ final class EmfModelIndex {
     return result;
   }
 
-  /** Whether an object can be an instance of both classes. */
-  synchronized boolean overlap(EClass a, EClass b) {
+  /** Whether an object can be an instance of both {@link EClass}es. */
+  synchronized boolean classesOverlap(EClass a, EClass b) {
     if (a == null || b == null || a == b || a.isSuperTypeOf(b) || b.isSuperTypeOf(a)) {
       return true;
     }
     ensureIndexed();
     Set<EClass> subsOfA = subclasses.getOrDefault(a, Set.of());
-    for (EClass sub : subclasses.getOrDefault(b, Set.of())) {
-      if (subsOfA.contains(sub)) {
-        return true;
-      }
-    }
-    return false;
+    return subclasses.getOrDefault(b, Set.of())
+        .stream()
+        .anyMatch(subsOfA::contains);
   }
 
-  /** The feature a generated accessor method accesses, or {@code null} for other methods. */
+  /**
+   * Returns the feature a generated accessor method accesses, or {@code null} for other methods.
+   */
   static Accessor findAccessor(EClass eClass, String methodName, int parameterCount) {
     for (EStructuralFeature feature : eClass.getEAllStructuralFeatures()) {
       String name = feature.getName();

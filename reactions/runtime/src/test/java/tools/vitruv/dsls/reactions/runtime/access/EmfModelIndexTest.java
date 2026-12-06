@@ -1,4 +1,4 @@
-package tools.vitruv.dsls.reactions.runtime.locking;
+package tools.vitruv.dsls.reactions.runtime.access;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -47,9 +47,9 @@ class EmfModelIndexTest {
   void classHierarchy() {
     EmfModelIndexTestSupport.assertContains(
         index.withSubclasses(MM.getIdentified()), MM.getRoot());
-    assertTrue(index.overlap(MM.getIdentified(), MM.getRoot()));
-    assertTrue(index.overlap(MM.getRoot(), MM.getRoot()));
-    assertFalse(index.overlap(MM.getRoot(), MM.getNonRoot()));
+    assertTrue(index.classesOverlap(MM.getIdentified(), MM.getRoot()));
+    assertTrue(index.classesOverlap(MM.getRoot(), MM.getRoot()));
+    assertFalse(index.classesOverlap(MM.getRoot(), MM.getNonRoot()));
     assertTrue(index.implementing(Identified.class).contains(MM.getNonRoot()));
     assertFalse(index.implementing(NonRoot.class).contains(MM.getRoot()));
   }

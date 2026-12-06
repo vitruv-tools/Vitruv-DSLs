@@ -1,4 +1,4 @@
-package tools.vitruv.dsls.reactions.runtime.locking;
+package tools.vitruv.dsls.reactions.runtime.access;
 
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
@@ -10,8 +10,8 @@ import tools.vitruv.change.atomic.eobject.DeleteEObject;
 import tools.vitruv.change.atomic.feature.FeatureEChange;
 import tools.vitruv.change.atomic.root.InsertRootEObject;
 import tools.vitruv.change.atomic.root.RemoveRootEObject;
-import tools.vitruv.dsls.reactions.runtime.locking.AccessSummary.FeatureWrite;
-import tools.vitruv.dsls.reactions.runtime.locking.AccessSummary.ValueSide;
+import tools.vitruv.dsls.reactions.runtime.access.AccessSummary.FeatureWrite;
+import tools.vitruv.dsls.reactions.runtime.access.AccessSummary.ValueSide;
 
 /**
  * The trigger of a generated reaction, extracted from the bytecode of its
@@ -26,8 +26,11 @@ import tools.vitruv.dsls.reactions.runtime.locking.AccessSummary.ValueSide;
  * @param valueClass the class the checked value must be an instance of, or {@code null}
  * @param valueSide which value {@code valueClass} refers to
  */
-public record ReactionTrigger(Class<?> changeType, EClass affectedClass, String featureName,
-    EClass valueClass, ValueSide valueSide) {
+public record ReactionTrigger(Class<?> changeType,
+                              EClass affectedClass,
+                              String featureName,
+                              EClass valueClass,
+                              ValueSide valueSide) {
 
   /** Whether a concrete change matches (without the user-defined precondition). */
   public boolean matches(EChange<EObject> change) {
@@ -63,12 +66,12 @@ public record ReactionTrigger(Class<?> changeType, EClass affectedClass, String 
     }
     EClass receiver = write.receiver() != null ? write.receiver()
         : write.feature().getEContainingClass();
-    if (affectedClass != null && !index.overlap(affectedClass, receiver)) {
+    if (affectedClass != null && !index.classesOverlap(affectedClass, receiver)) {
       return false;
     }
     // a value check only excludes the write if the write's value on that side is known
     if (valueClass != null && write.value() != null && write.side() == valueSide) {
-      return index.overlap(valueClass, write.value());
+      return index.classesOverlap(valueClass, write.value());
     }
     return true;
   }
@@ -79,7 +82,7 @@ public record ReactionTrigger(Class<?> changeType, EClass affectedClass, String 
     if (!changeType.isAssignableFrom(existenceChangeType)) {
       return false;
     }
-    return affectedClass == null || index.overlap(affectedClass, eClass);
+    return affectedClass == null || index.classesOverlap(affectedClass, eClass);
   }
 
   private static EObject affectedElement(EChange<EObject> change) {

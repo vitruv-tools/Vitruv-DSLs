@@ -1,4 +1,4 @@
-package tools.vitruv.dsls.reactions.runtime.locking;
+package tools.vitruv.dsls.reactions.runtime.access;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 

@@ -1,14 +1,14 @@
-package tools.vitruv.dsls.reactions.runtime.locking;
+package tools.vitruv.dsls.reactions.runtime.access;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static tools.vitruv.dsls.reactions.runtime.locking.EmfModelIndexTestSupport.assertContains;
+import static tools.vitruv.dsls.reactions.runtime.access.EmfModelIndexTestSupport.assertContains;
 
 import allElementTypes.AllElementTypesPackage;
 import java.util.List;
-import mir.reactions.locking.sample.SampleReaction;
 import java.util.Set;
+import mir.reactions.locking.sample.SampleReaction;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -64,15 +64,16 @@ class BytecodeAccessAnalyzerTest {
   @Test
   void keysAndConflicts() {
     String feature = AccessSummary.featureKey(MM.getRoot_SingleValuedEAttribute());
-    String otherFeature =
-        AccessSummary.featureKey(MM.getRoot_SingleValuedPrimitiveTypeEAttribute());
-    var writer = new PropagationFootprint(Set.of(), Set.of(feature), List.of(), null);
-    var reader = new PropagationFootprint(Set.of(feature), Set.of(), List.of(), null);
-    var unrelated = new PropagationFootprint(Set.of(otherFeature), Set.of(), List.of(), null);
     PropagationFootprint.KeyConflict equalKeys = String::equals;
+    var reader = new PropagationFootprint(Set.of(feature), Set.of(), List.of(), null);
+    var writer = new PropagationFootprint(Set.of(), Set.of(feature), List.of(), null);
     assertTrue(writer.conflictsWith(reader, equalKeys));
     assertTrue(reader.conflictsWith(writer, equalKeys));
     assertFalse(reader.conflictsWith(reader, equalKeys), "two readers do not conflict");
+
+    String otherFeature =
+        AccessSummary.featureKey(MM.getRoot_SingleValuedPrimitiveTypeEAttribute());
+    var unrelated = new PropagationFootprint(Set.of(otherFeature), Set.of(), List.of(), null);
     assertFalse(writer.conflictsWith(unrelated, equalKeys));
     assertEquals(feature, AccessSummary.featureKey(MM.getRoot_SingleValuedEAttribute()));
   }

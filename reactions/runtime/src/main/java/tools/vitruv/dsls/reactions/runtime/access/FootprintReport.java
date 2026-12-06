@@ -1,4 +1,4 @@
-package tools.vitruv.dsls.reactions.runtime.locking;
+package tools.vitruv.dsls.reactions.runtime.access;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -16,7 +16,8 @@ import tools.vitruv.dsls.reactions.runtime.reactions.AbstractReactionsChangeProp
 import tools.vitruv.dsls.reactions.runtime.reactions.Reaction;
 
 /**
- * Measures how much parallelism the footprints allow: for every pair of reactions, whether the
+ * Measures how much parallelism the footprints allow.
+ * For every pair of reactions, identifies whether the
  * propagations they start (including everything they trigger) would conflict
  *
  * <ul>
@@ -31,6 +32,9 @@ import tools.vitruv.dsls.reactions.runtime.reactions.Reaction;
  * folder (run with that module's classpath).
  */
 public final class FootprintReport {
+
+  public static final String CORRESPONDENCE_PREFIX = "corr:";
+
   private FootprintReport() {
   }
 
@@ -56,8 +60,14 @@ public final class FootprintReport {
     }
   }
 
+  /**
+   * Conducts an analysis of possible conflicts between reactions in {@code specifications}.
+   *
+   * @param specifications {@link Iterable} of {@link ChangePropagationSpecification}s
+   * @return {@link Result}
+   */
   public static Result analyze(Iterable<? extends ChangePropagationSpecification> specifications) {
-    long start = System.nanoTime();
+    final long start = System.nanoTime();
     var footprints = new ReactionsPropagationFootprints(specifications);
     // specifications that import other segments contain the same reaction classes again
     Map<Class<?>, Reaction> unique = new LinkedHashMap<>();
@@ -73,7 +83,7 @@ public final class FootprintReport {
       String name = reaction.getClass().getName();
       byReaction.put(name, footprint);
       AccessSummary own = footprints.summaryOf(reaction);
-      if (own.isUnknownRead() || own.isUnknownWrite() || own.isUnknownDelete()) {
+      if (own.hasUnknownRead() || own.hasUnknownWrite() || own.hasUnknownDelete()) {
         unknown++;
       }
       opaque.addAll(own.getOpaqueCalls());
@@ -85,27 +95,22 @@ public final class FootprintReport {
           + footprint.writeKeys() + " reactions=" + footprint.reactions().size());
     }
     List<PropagationFootprint> list = new ArrayList<>(byReaction.values());
+
     PropagationFootprint.KeyConflict typeLevel = footprints.keyConflict();
+    int freeType = countNonConflicts(list, typeLevel);
     PropagationFootprint.KeyConflict metamodelLevel =
         (a, b) -> metamodelLock(a).equals(metamodelLock(b));
-    int pairs = 0;
-    int freeMetamodel = 0;
-    int freeType = 0;
-    int freeWithoutCorrespondences = 0;
+    int freeMetamodel = countNonConflicts(list, metamodelLevel);
     PropagationFootprint.KeyConflict withoutCorrespondences = (a, b) ->
-        !a.startsWith("corr:") && !b.startsWith("corr:") && typeLevel.conflicts(a, b);
+        !a.startsWith(CORRESPONDENCE_PREFIX)
+            && !b.startsWith(CORRESPONDENCE_PREFIX)
+            && typeLevel.conflicts(a, b);
+    int freeWithoutCorrespondences = countNonConflicts(list, withoutCorrespondences);
+
+    int pairs = 0;
     for (int i = 0; i < list.size(); i++) {
       for (int j = i + 1; j < list.size(); j++) {
         pairs++;
-        if (!list.get(i).conflictsWith(list.get(j), metamodelLevel)) {
-          freeMetamodel++;
-        }
-        if (!list.get(i).conflictsWith(list.get(j), typeLevel)) {
-          freeType++;
-        }
-        if (!list.get(i).conflictsWith(list.get(j), withoutCorrespondences)) {
-          freeWithoutCorrespondences++;
-        }
       }
     }
     return new Result(reactions.size(), pairs, freeMetamodel, freeType,
@@ -114,9 +119,25 @@ public final class FootprintReport {
         (System.nanoTime() - start) / 1_000_000, details);
   }
 
+  private static int countNonConflicts(
+      List<PropagationFootprint> footprints,
+      PropagationFootprint.KeyConflict conflict) {
+    int count = 0;
+    for (int i = 0; i < footprints.size(); i++) {
+      var footprint1 = footprints.get(i);
+      for (int j = i + 1; j < footprints.size(); j++) {
+        var footprint2 = footprints.get(j);
+        if (!footprint1.conflictsWith(footprint2, conflict)) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
   /** The coarse lock a footprint key falls under with one lock per metamodel. */
   static String metamodelLock(String key) {
-    if (key.startsWith("corr:")) {
+    if (key.startsWith(CORRESPONDENCE_PREFIX)) {
       return "corr";
     }
     if (key.equals("res")) {

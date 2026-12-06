@@ -1,4 +1,4 @@
-package tools.vitruv.dsls.reactions.runtime.locking;
+package tools.vitruv.dsls.reactions.runtime.access;
 
 import java.util.List;
 import java.util.Set;
@@ -24,26 +24,27 @@ import java.util.TreeSet;
  * @param reactions the reactions that may run, as class names
  * @param summary the union of the reactions' access summaries
  */
-public record PropagationFootprint(Set<String> readKeys, Set<String> writeKeys,
-    List<String> reactions, AccessSummary summary) {
+public record PropagationFootprint(
+    Set<String> readKeys,
+    Set<String> writeKeys,
+    List<String> reactions,
+    AccessSummary summary
+) {
 
-  /** Whether a propagation with this footprint conflicts with one with {@code other}. */
+  /**
+   * Whether a propagation with this footprint conflicts with one with {@code other}.
+   */
   public boolean conflictsWith(PropagationFootprint other, KeyConflict keyConflict) {
-    for (String write : writeKeys) {
-      for (String key : other.readKeys) {
-        if (keyConflict.conflicts(write, key)) {
-          return true;
-        }
-      }
-      for (String key : other.writeKeys) {
-        if (keyConflict.conflicts(write, key)) {
-          return true;
-        }
-      }
-    }
-    for (String write : other.writeKeys) {
-      for (String key : readKeys) {
-        if (keyConflict.conflicts(write, key)) {
+    return conflictsBetween(keyConflict, writeKeys, other.readKeys)
+        || conflictsBetween(keyConflict, readKeys, other.writeKeys)
+        || conflictsBetween(keyConflict, writeKeys, other.writeKeys);
+  }
+
+  private static boolean conflictsBetween(KeyConflict keyConflict,
+                                          Set<String> writeKeys, Set<String> otherKeys) {
+    for (var key1 : writeKeys) {
+      for (var key2 : otherKeys) {
+        if (keyConflict.conflicts(key1, key2)) {
           return true;
         }
       }
@@ -54,6 +55,13 @@ public record PropagationFootprint(Set<String> readKeys, Set<String> writeKeys,
   /** Decides whether a write of one key conflicts with an access of another. */
   @FunctionalInterface
   public interface KeyConflict {
+    /**
+     * Tests if {@code writtenKey} and {@code accessedKey} conflict.
+     *
+     * @param writtenKey String
+     * @param accessedKey String
+     * @return boolean
+     */
     boolean conflicts(String writtenKey, String accessedKey);
   }
 
