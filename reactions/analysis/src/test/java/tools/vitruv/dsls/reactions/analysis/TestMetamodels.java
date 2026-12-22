@@ -22,11 +22,11 @@ import org.eclipse.emf.ecore.EcorePackage;
  *   }                                         Member {
  *   Male extends Person                         firstName
  *   Female extends Person                       family: Family[0..1], opposite members
- *   Company extends NamedElement                person: persons::Person[0..1], opposite roles
- *   PersonRegister {                          }
- *     persons: Person[*] containment
+ *   PersonRegister {                            person: persons::Person[0..1], opposite roles
+ *     persons: Person[*] containment          }
  *     owner: Person[0..1]                   generic
- *   }                                         Folder { items: EObject[*] containment }
+ *   }
+ *   Company extends NamedElement              Folder { items: EObject[*] containment }
  *   contacts (subpackage)
  *     interface Contact { email }
  *     Employee extends Person, Contact

@@ -95,12 +95,7 @@ public final class MetamodelIndex {
         FeatureId featureId = FeatureId.of(feature);
         features.putIfAbsent(featureId, feature);
         if (feature instanceof EReference reference) {
-          MetaclassId typeId = MetaclassId.of(typeOf(reference));
-          if (!classes.containsKey(typeId)) {
-            // another copy of the type's metamodel without that class was indexed first
-            throw new IllegalArgumentException(
-                "type " + typeId + " of reference " + featureId + " is not in its metamodel");
-          }
+          MetaclassId typeId = indexedTypeOf(reference, classes.keySet());
           if (reference.isContainment()) {
             containmentTypes.putIfAbsent(featureId, typeId);
           }
@@ -110,19 +105,7 @@ public final class MetamodelIndex {
     this.namespaces = unmodifiableSet(allNamespaces);
     for (Map.Entry<MetaclassId, EClass> entry : classes.entrySet()) {
       MetaclassId id = entry.getKey();
-      Set<MetaclassId> classSupertypes = new LinkedHashSet<>();
-      if (!id.equals(EOBJECT)) {
-        for (EClass supertype : entry.getValue().getEAllSuperTypes()) {
-          MetaclassId supertypeId = MetaclassId.of(supertype);
-          if (!classes.containsKey(supertypeId)) {
-            // another copy of the supertype's metamodel without that class was indexed first
-            throw new IllegalArgumentException(
-                "supertype " + supertypeId + " of " + id + " is not in its metamodel");
-          }
-          classSupertypes.add(supertypeId);
-        }
-        classSupertypes.add(EOBJECT);
-      }
+      Set<MetaclassId> classSupertypes = indexedSupertypesOf(entry.getValue(), classes.keySet());
       supertypes.put(id, unmodifiableSet(classSupertypes));
       for (MetaclassId supertype : classSupertypes) {
         foundSubtypes.get(supertype).add(id);
@@ -163,17 +146,60 @@ public final class MetamodelIndex {
       }
       for (EClass eClass : classesIn(root)) {
         foundClasses.putIfAbsent(MetaclassId.of(eClass), eClass);
-        for (EClass supertype : eClass.getESuperTypes()) {
-          pendingRoots.add(rootPackageOf(supertype, eClass));
-        }
-        for (EReference reference : eClass.getEReferences()) {
-          EClass type = typeOf(reference);
-          if (!MetaclassId.of(type).equals(EOBJECT)) {
-            pendingRoots.add(rootPackageOf(type, eClass));
-          }
-        }
+        pendingRoots.addAll(rootPackagesUsedBy(eClass));
       }
     }
+  }
+
+  /** Returns the root packages of the supertypes and reference types of the class. */
+  private static List<EPackage> rootPackagesUsedBy(EClass eClass) {
+    List<EPackage> result = new ArrayList<>();
+    for (EClass supertype : eClass.getESuperTypes()) {
+      result.add(rootPackageOf(supertype, eClass));
+    }
+    for (EReference reference : eClass.getEReferences()) {
+      EClass type = typeOf(reference);
+      if (!MetaclassId.of(type).equals(EOBJECT)) {
+        result.add(rootPackageOf(type, eClass));
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Returns the type of the reference. It is missing in the indexed classes if another copy of its
+   * metamodel without that class was indexed first.
+   */
+  private static MetaclassId indexedTypeOf(EReference reference, Set<MetaclassId> indexed) {
+    MetaclassId typeId = MetaclassId.of(typeOf(reference));
+    if (!indexed.contains(typeId)) {
+      throw new IllegalArgumentException("type " + typeId + " of reference "
+          + FeatureId.of(reference) + " is not in its metamodel");
+    }
+    return typeId;
+  }
+
+  /**
+   * Returns all supertypes of the class, including {@link #EOBJECT} for every class but
+   * {@code EObject}. One is missing in the indexed classes if another copy of its metamodel without
+   * that class was indexed first.
+   */
+  private static Set<MetaclassId> indexedSupertypesOf(EClass eClass, Set<MetaclassId> indexed) {
+    MetaclassId id = MetaclassId.of(eClass);
+    Set<MetaclassId> result = new LinkedHashSet<>();
+    if (id.equals(EOBJECT)) {
+      return result;
+    }
+    for (EClass supertype : eClass.getEAllSuperTypes()) {
+      MetaclassId supertypeId = MetaclassId.of(supertype);
+      if (!indexed.contains(supertypeId)) {
+        throw new IllegalArgumentException(
+            "supertype " + supertypeId + " of " + id + " is not in its metamodel");
+      }
+      result.add(supertypeId);
+    }
+    result.add(EOBJECT);
+    return result;
   }
 
   private static List<EClass> classesIn(EPackage ePackage) {
