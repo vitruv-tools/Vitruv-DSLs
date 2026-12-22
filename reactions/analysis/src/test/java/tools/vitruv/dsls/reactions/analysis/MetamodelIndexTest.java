@@ -254,4 +254,24 @@ class MetamodelIndexTest {
     List<EPackage> metamodels = List.of(broken);
     assertThrows(IllegalArgumentException.class, () -> MetamodelIndex.of(metamodels));
   }
+
+  @Test
+  void rejectsTypesThatAreMissingInTheIndexedCopyOfTheirMetamodel() {
+    String libraryUri = "http://vitruv.tools/test/library";
+    EPackage oldLibrary = TestMetamodels.createPackage("library", libraryUri);
+    EPackage newLibrary = TestMetamodels.createPackage("library", libraryUri);
+    EClass added = TestMetamodels.createClass(newLibrary, "Added", false);
+
+    EPackage referring = TestMetamodels.createPackage("referring", "http://vitruv.tools/test/ref");
+    EClass owner = TestMetamodels.createClass(referring, "Owner", false);
+    TestMetamodels.createReference(owner, "added", added, false, false);
+    EPackage extending = TestMetamodels.createPackage("extending", "http://vitruv.tools/test/ext");
+    TestMetamodels.createClass(extending, "Extension", false, added);
+
+    List<EPackage> withReference = List.of(oldLibrary, referring);
+    List<EPackage> withSupertype = List.of(oldLibrary, extending);
+    assertThrows(IllegalArgumentException.class, () -> MetamodelIndex.of(withReference));
+    assertThrows(IllegalArgumentException.class, () -> MetamodelIndex.of(withSupertype));
+    assertTrue(MetamodelIndex.of(List.of(newLibrary, referring)).contains(id(added)));
+  }
 }

@@ -80,8 +80,9 @@ public record ChangeSignature(
    * Returns the signature of a change of the given feature on elements of the class that declares
    * it.
    *
-   * @param kind one of the feature kinds; an attribute kind for an attribute, a reference kind
-   *     for a reference
+   * @param kind one of the feature kinds that is possible for the feature: an attribute kind for an
+   *     attribute, a reference kind for a reference; replacing for a single-valued feature,
+   *     inserting or removing for a many-valued one
    * @param feature the changed feature
    * @return the signature
    */
@@ -93,8 +94,9 @@ public record ChangeSignature(
   /**
    * Returns the signature of a change of the given feature on elements of the given class.
    *
-   * @param kind one of the feature kinds; an attribute kind for an attribute, a reference kind
-   *     for a reference
+   * @param kind one of the feature kinds that is possible for the feature: an attribute kind for an
+   *     attribute, a reference kind for a reference; replacing for a single-valued feature,
+   *     inserting or removing for a many-valued one
    * @param eClass the class of the changed element; it must have the feature
    * @param feature the changed feature
    * @return the signature
@@ -104,9 +106,10 @@ public record ChangeSignature(
     requireNonNull(kind, "kind");
     requireNonNull(eClass, "eClass");
     requireNonNull(feature, "feature");
-    if (kind.isFeatureChange() && kind.isAttributeChange() != feature instanceof EAttribute) {
+    if (kind.isFeatureChange() && !kind.fits(feature)) {
       throw new IllegalArgumentException(
-          kind + " doesn't fit " + (feature instanceof EAttribute ? "attribute " : "reference ")
+          kind + " doesn't fit the " + (feature.isMany() ? "many-valued " : "single-valued ")
+              + (feature instanceof EAttribute ? "attribute " : "reference ")
               + feature.getName());
     }
     FeatureId featureId = FeatureId.of(feature);

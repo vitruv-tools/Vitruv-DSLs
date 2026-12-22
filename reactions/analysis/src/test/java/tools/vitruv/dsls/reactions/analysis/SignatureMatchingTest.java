@@ -27,6 +27,7 @@ import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.PERSON;
 import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.PERSONS;
 import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.PERSONS_URI;
 import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.PERSON_OF_MEMBER;
+import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.id;
 
 import java.util.List;
 import org.eclipse.emf.ecore.EcorePackage;
@@ -134,5 +135,34 @@ class SignatureMatchingTest {
     ChangeSignature unknown = ofAnyElement(CREATED, "http://unknown");
     ChangeSignature personCreated = ofElement(CREATED, PERSON);
     assertThrows(IllegalArgumentException.class, () -> INDEX.matches(unknown, personCreated));
+  }
+
+  @Test
+  void rejectsUnknownFeatures() {
+    ChangeSignature misspelled = new ChangeSignature(
+        PERSONS_URI, id(PERSON), new FeatureId(id(NAMED_ELEMENT), "nmae"), ATTRIBUTE_REPLACED);
+    ChangeSignature nameReplaced = ofFeature(ATTRIBUTE_REPLACED, NAME);
+    assertThrows(IllegalArgumentException.class, () -> INDEX.matches(misspelled, nameReplaced));
+    assertThrows(IllegalArgumentException.class, () -> INDEX.matches(nameReplaced, misspelled));
+    assertThrows(IllegalArgumentException.class, () -> INDEX.matches(misspelled, misspelled));
+  }
+
+  @Test
+  void rejectsUnknownClassesAndMetamodelsEvenIfTheKindsDiffer() {
+    ChangeSignature robotCreated =
+        new ChangeSignature(PERSONS_URI, new MetaclassId(PERSONS_URI, "Robot"), null, CREATED);
+    ChangeSignature unknown = ofAnyElement(CREATED, "http://unknown");
+    ChangeSignature personDeleted = ofElement(DELETED, PERSON);
+    assertThrows(IllegalArgumentException.class, () -> INDEX.matches(robotCreated, personDeleted));
+    assertThrows(IllegalArgumentException.class, () -> INDEX.matches(personDeleted, robotCreated));
+    assertThrows(IllegalArgumentException.class, () -> INDEX.matches(unknown, personDeleted));
+  }
+
+  @Test
+  void matchesAnyOfAMetamodelWithoutClassesWithNothing() {
+    String emptyUri = "http://vitruv.tools/analysis/test/empty";
+    MetamodelIndex index =
+        MetamodelIndex.of(List.of(PERSONS, TestMetamodels.createPackage("empty", emptyUri)));
+    assertFalse(index.matches(ofAnyElement(CREATED, emptyUri), ofElement(CREATED, PERSON)));
   }
 }

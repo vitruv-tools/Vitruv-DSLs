@@ -1,5 +1,8 @@
 package tools.vitruv.dsls.reactions.analysis;
 
+import org.eclipse.emf.ecore.EAttribute;
+import org.eclipse.emf.ecore.EStructuralFeature;
+
 /**
  * The kinds of change of the Reactions trigger language. A {@link ChangeSignature} has exactly one
  * kind.
@@ -60,5 +63,17 @@ public enum ChangeKind {
    */
   public boolean isReferenceChange() {
     return featureChange && !attributeChange;
+  }
+
+  /**
+   * Returns whether a change of this kind is possible for the given feature: attribute kinds for
+   * attributes and reference kinds for references, replacing for single-valued features, inserting
+   * and removing for many-valued ones.
+   */
+  boolean fits(EStructuralFeature feature) {
+    boolean replaces = this == REPLACED_AT || this == ATTRIBUTE_REPLACED;
+    return featureChange
+        && attributeChange == feature instanceof EAttribute
+        && replaces != feature.isMany();
   }
 }

@@ -6,10 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static tools.vitruv.dsls.reactions.analysis.ChangeKind.ATTRIBUTE_INSERTED;
+import static tools.vitruv.dsls.reactions.analysis.ChangeKind.ATTRIBUTE_REMOVED;
 import static tools.vitruv.dsls.reactions.analysis.ChangeKind.ATTRIBUTE_REPLACED;
 import static tools.vitruv.dsls.reactions.analysis.ChangeKind.CREATED;
 import static tools.vitruv.dsls.reactions.analysis.ChangeKind.INSERTED_IN;
 import static tools.vitruv.dsls.reactions.analysis.ChangeKind.REMOVED_AS_ROOT;
+import static tools.vitruv.dsls.reactions.analysis.ChangeKind.REMOVED_FROM;
 import static tools.vitruv.dsls.reactions.analysis.ChangeKind.REPLACED_AT;
 import static tools.vitruv.dsls.reactions.analysis.ChangeSignature.ofAnyElement;
 import static tools.vitruv.dsls.reactions.analysis.ChangeSignature.ofElement;
@@ -19,8 +21,10 @@ import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.EMAIL;
 import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.EMPLOYEE;
 import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.FATHER;
 import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.MALE;
+import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.MEMBERS;
 import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.NAME;
 import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.NAMED_ELEMENT;
+import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.NICKNAMES;
 import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.PERSON;
 import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.PERSONS_URI;
 import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.id;
@@ -81,6 +85,25 @@ class ChangeSignatureTest {
   void rejectsKindsThatDontFitTheFeature() {
     assertThrows(IllegalArgumentException.class, () -> ofFeature(INSERTED_IN, NAME));
     assertThrows(IllegalArgumentException.class, () -> ofFeature(ATTRIBUTE_INSERTED, FATHER));
+  }
+
+  @Test
+  void rejectsKindsThatDontFitTheMultiplicityOfTheFeature() {
+    assertThrows(IllegalArgumentException.class, () -> ofFeature(INSERTED_IN, FATHER));
+    assertThrows(IllegalArgumentException.class, () -> ofFeature(REMOVED_FROM, FATHER));
+    assertThrows(IllegalArgumentException.class, () -> ofFeature(REPLACED_AT, MEMBERS));
+    assertThrows(IllegalArgumentException.class, () -> ofFeature(ATTRIBUTE_INSERTED, NAME));
+    assertThrows(IllegalArgumentException.class, () -> ofFeature(ATTRIBUTE_REMOVED, NAME));
+    assertThrows(IllegalArgumentException.class, () -> ofFeature(ATTRIBUTE_REPLACED, NICKNAMES));
+  }
+
+  @Test
+  void acceptsTheKindsThatFitTheMultiplicityOfTheFeature() {
+    assertEquals(INSERTED_IN, ofFeature(INSERTED_IN, MEMBERS).kind());
+    assertEquals(REMOVED_FROM, ofFeature(REMOVED_FROM, MEMBERS).kind());
+    assertEquals(REPLACED_AT, ofFeature(REPLACED_AT, FATHER).kind());
+    assertEquals(ATTRIBUTE_INSERTED, ofFeature(ATTRIBUTE_INSERTED, NICKNAMES).kind());
+    assertEquals(ATTRIBUTE_REMOVED, ofFeature(ATTRIBUTE_REMOVED, NICKNAMES).kind());
   }
 
   @Test

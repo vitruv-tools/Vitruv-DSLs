@@ -81,7 +81,7 @@ public final class MetamodelIndex {
     this.supertypes = new LinkedHashMap<>();
     this.features = new LinkedHashMap<>();
     this.containmentTypes = new LinkedHashMap<>();
-    Set<String> allNamespaces = new LinkedHashSet<>();
+    Set<String> allNamespaces = new LinkedHashSet<>(foundMetamodels);
     Map<MetaclassId, Set<MetaclassId>> foundSubtypes = new LinkedHashMap<>();
     for (Map.Entry<MetaclassId, EClass> entry : classes.entrySet()) {
       MetaclassId id = entry.getKey();
@@ -94,8 +94,16 @@ public final class MetamodelIndex {
       for (EStructuralFeature feature : eClass.getEStructuralFeatures()) {
         FeatureId featureId = FeatureId.of(feature);
         features.putIfAbsent(featureId, feature);
-        if (feature instanceof EReference reference && reference.isContainment()) {
-          containmentTypes.putIfAbsent(featureId, MetaclassId.of(typeOf(reference)));
+        if (feature instanceof EReference reference) {
+          MetaclassId typeId = MetaclassId.of(typeOf(reference));
+          if (!classes.containsKey(typeId)) {
+            // another copy of the type's metamodel without that class was indexed first
+            throw new IllegalArgumentException(
+                "type " + typeId + " of reference " + featureId + " is not in its metamodel");
+          }
+          if (reference.isContainment()) {
+            containmentTypes.putIfAbsent(featureId, typeId);
+          }
         }
       }
     }
@@ -131,8 +139,8 @@ public final class MetamodelIndex {
    * @param metamodels the packages of the metamodels; for a subpackage, its whole metamodel (the
    *     root package and all its subpackages) is indexed
    * @return the index
-   * @throws IllegalArgumentException if a supertype or reference type can't be resolved, or a
-   *     package has no namespace URI
+   * @throws IllegalArgumentException if a supertype or reference type can't be resolved or is
+   *     missing in the indexed copy of its metamodel, or a package has no namespace URI
    */
   public static MetamodelIndex of(Collection<? extends EPackage> metamodels) {
     requireNonNull(metamodels, "metamodels");
@@ -461,10 +469,14 @@ public final class MetamodelIndex {
    * @param signature the signature of the change
    * @param trigger the signature of the trigger
    * @return {@code true} if the change can trigger the reaction
+   * @throws IllegalArgumentException if the class, feature or {@code ANY} metamodel of one of the
+   *     signatures is not in the index, even if the signatures differ in other parts
    */
   public boolean matches(ChangeSignature signature, ChangeSignature trigger) {
     requireNonNull(signature, "signature");
     requireNonNull(trigger, "trigger");
+    requireKnown(signature);
+    requireKnown(trigger);
     if (signature.kind() != trigger.kind()
         || !Objects.equals(signature.feature(), trigger.feature())) {
       return false;
@@ -483,7 +495,6 @@ public final class MetamodelIndex {
   }
 
   private boolean hasInstancesIn(MetaclassId id, String namespace) {
-    requireNamespace(namespace);
     return withSubtypes(id).stream().anyMatch(candidate -> belongsTo(candidate, namespace));
   }
 
@@ -497,6 +508,17 @@ public final class MetamodelIndex {
     result.add(id);
     result.addAll(subtypes.get(id));
     return result;
+  }
+
+  private void requireKnown(ChangeSignature signature) {
+    if (signature.isAnyClass()) {
+      requireNamespace(signature.metamodel());
+    } else {
+      requireClass(signature.eClass());
+    }
+    if (signature.hasFeature()) {
+      feature(signature.feature());
+    }
   }
 
   private void requireClass(MetaclassId id) {
