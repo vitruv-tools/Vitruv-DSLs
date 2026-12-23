@@ -11,6 +11,7 @@ import tools.vitruv.change.composite.MetamodelDescriptor;
 import tools.vitruv.change.composite.description.AnnotationSource;
 import tools.vitruv.change.correspondence.Correspondence;
 import tools.vitruv.change.correspondence.view.EditableCorrespondenceModelView;
+import tools.vitruv.change.propagation.ChangePropagationInvocation;
 import tools.vitruv.change.propagation.ChangePropagationSpecification;
 import tools.vitruv.change.propagation.impl.AbstractChangePropagationSpecification;
 import tools.vitruv.change.utils.ResourceAccess;
@@ -76,14 +77,15 @@ public abstract class AbstractReactionsChangePropagationSpecification
    * These modifications happen by executing all reactions this specification has.
    */
   @Override
-  public void propagateChange(EChange<EObject> change,
+  public ChangePropagationInvocation propagateChange(EChange<EObject> change,
       EditableCorrespondenceModelView<Correspondence> correspondenceModel,
       ResourceAccess resourceAccess) {
-    propagateChange(change, AnnotationSource.EMPTY, correspondenceModel, resourceAccess);
+    return propagateChange(change, AnnotationSource.EMPTY, correspondenceModel, resourceAccess);
   }
 
   @Override
-  public void propagateChange(EChange<EObject> change,
+  public ChangePropagationInvocation propagateChange(
+      EChange<EObject> change,
       AnnotationSource changeAnnotations,
       EditableCorrespondenceModelView<Correspondence> correspondenceModel,
       ResourceAccess resourceAccess) {
@@ -99,6 +101,9 @@ public abstract class AbstractReactionsChangePropagationSpecification
       logger.trace("Calling reaction: {} with change: {}", reaction, change);
       reaction.execute(change, executionState);
     }
+
+    return ChangePropagationInvocation.succeeded(
+        this, List.of(change), List.of());
   }
   
   private static EditableCorrespondenceModelView<ReactionsCorrespondence> getReactionsView(
