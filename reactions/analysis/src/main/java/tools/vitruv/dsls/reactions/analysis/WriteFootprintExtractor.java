@@ -55,29 +55,43 @@ public final class WriteFootprintExtractor {
    *     metamodel isn't in the index
    */
   public WriteFootprints footprintsOf(ReactionsSegment segment) {
+    SegmentEffects effectsOfSegment = effectsOf(segment);
+    Map<Reaction, WriteFootprint> reactions = new LinkedHashMap<>();
+    effectsOfSegment.reactions().forEach(
+        (reaction, code) -> reactions.put(reaction, code.writeFootprint()));
+    Map<Routine, WriteFootprint> routines = new LinkedHashMap<>();
+    effectsOfSegment.routines().forEach(
+        (routine, code) -> routines.put(routine, code.writeFootprint()));
+    return new WriteFootprints(reactions, routines);
+  }
+
+  /** The effects of the code of a segment, each including the routines it calls. */
+  record SegmentEffects(Map<Reaction, CodeEffects> reactions, Map<Routine, CodeEffects> routines) {}
+
+  /** Like {@link #footprintsOf}, but also returns what the code reads. */
+  SegmentEffects effectsOf(ReactionsSegment segment) {
     requireNonNull(segment, "segment");
     Set<ReactionsSegment> segments = new LinkedHashSet<>(
         ReactionsImportsHelper.getRoutinesImportHierarchy(segment).values());
     References.requireResolvableImports(segments, true);
     CodeAnalyzer.Context context = new CodeAnalyzer.Context(
         index, api, new ModelTypes(api, classesUsedBy(segments)), effects);
-
     CallGraph callGraph = new CallGraph(segments);
     Map<Routine, CodeEffects> routines = new LinkedHashMap<>();
     for (Routine routine : callGraph.routines()) {
       routines.put(routine, analyze(context, routine.getReactionsSegment(), "routine",
           routine.getName(), routine));
     }
-    Map<Reaction, WriteFootprint> reactionFootprints = new LinkedHashMap<>();
+    Map<Reaction, CodeEffects> reactionsWithCalls = new LinkedHashMap<>();
     for (Reaction reaction : ReactionsImportsHelper.getIncludedReactions(segment).keySet()) {
       CodeEffects own = analyze(context, reaction.getReactionsSegment(), "reaction",
           reaction.getName(), reaction);
-      reactionFootprints.put(reaction, withCalledRoutines(own, routines, callGraph));
+      reactionsWithCalls.put(reaction, withCalledRoutines(own, routines, callGraph));
     }
-    Map<Routine, WriteFootprint> routineFootprints = new LinkedHashMap<>();
+    Map<Routine, CodeEffects> routinesWithCalls = new LinkedHashMap<>();
     routines.forEach((routine, own) ->
-        routineFootprints.put(routine, withCalledRoutines(own, routines, callGraph)));
-    return new WriteFootprints(reactionFootprints, routineFootprints);
+        routinesWithCalls.put(routine, withCalledRoutines(own, routines, callGraph)));
+    return new SegmentEffects(reactionsWithCalls, routinesWithCalls);
   }
 
   /** Returns the classes of all source and target metamodels, for elements of unknown class. */
@@ -112,11 +126,13 @@ public final class WriteFootprintExtractor {
    * Adds everything that the called routines do, and the ones they call. Every routine is visited
    * once, so recursion doesn't matter.
    */
-  private static WriteFootprint withCalledRoutines(
+  private static CodeEffects withCalledRoutines(
       CodeEffects own, Map<Routine, CodeEffects> routines, CallGraph callGraph) {
     Set<ChangeSignature> signatures = new LinkedHashSet<>();
     Set<CorrespondenceChange> correspondenceChanges = new LinkedHashSet<>();
     List<Fallback> fallbacks = new ArrayList<>();
+    Set<MetaclassId> readClasses = new LinkedHashSet<>();
+    Set<FeatureId> readFeatures = new LinkedHashSet<>();
     Set<CodeEffects> visited = Collections.newSetFromMap(new IdentityHashMap<>());
     Deque<CodeEffects> pending = new ArrayDeque<>();
     pending.add(own);
@@ -126,11 +142,14 @@ public final class WriteFootprintExtractor {
         signatures.addAll(current.signatures());
         correspondenceChanges.addAll(current.correspondenceChanges());
         fallbacks.addAll(current.fallbacks());
+        readClasses.addAll(current.reads().classes());
+        readFeatures.addAll(current.reads().features());
         for (JvmOperation call : current.calls()) {
           callGraph.routinesCalledBy(call).forEach(routine -> pending.add(routines.get(routine)));
         }
       }
     }
-    return new WriteFootprint(signatures, correspondenceChanges, fallbacks);
+    return new CodeEffects(signatures, correspondenceChanges, fallbacks,
+        new ReadFootprint(readClasses, readFeatures), own.calls());
   }
 }

@@ -13,11 +13,15 @@ import org.eclipse.xtext.common.types.JvmDeclaredType;
 import org.eclipse.xtext.common.types.JvmField;
 import org.eclipse.xtext.common.types.JvmMember;
 import org.eclipse.xtext.common.types.JvmOperation;
+import org.eclipse.xtext.xbase.XAbstractFeatureCall;
+import org.eclipse.xtext.xbase.XExpression;
+import org.eclipse.xtext.xbase.XVariableDeclaration;
 
 /** Maps the Java code that EMF generates for the metamodels back to their classes and features. */
 final class GeneratedApi {
   private final MetamodelIndex index;
   private final Map<String, Set<MetaclassId>> classesByJavaName = new HashMap<>();
+  private final Map<String, Set<MetaclassId>> classesByConstantName = new HashMap<>();
   private final Map<String, Set<FeatureId>> featuresByConstantName = new HashMap<>();
 
   /** How a generated method accesses a feature. */
@@ -31,6 +35,10 @@ final class GeneratedApi {
       if (javaName != null && !id.equals(MetamodelIndex.EOBJECT)) {
         classesByJavaName.computeIfAbsent(javaName, name -> new LinkedHashSet<>()).add(id);
         String javaPackage = javaName.substring(0, Math.max(javaName.lastIndexOf('.'), 0));
+        classesByConstantName
+            .computeIfAbsent(constantKey(javaPackage, eClass.getName()),
+                name -> new LinkedHashSet<>())
+            .add(id);
         for (EStructuralFeature feature : eClass.getEStructuralFeatures()) {
           featuresByConstantName
               .computeIfAbsent(constantKey(javaPackage, eClass.getName() + feature.getName()),
@@ -70,20 +78,43 @@ final class GeneratedApi {
    * than one only if their names can't be told apart.
    */
   Set<FeatureId> featuresOfConstant(JvmMember member) {
+    return member.getSimpleName().contains("_")
+        ? featuresByConstantName.getOrDefault(constantKeyOf(member), Set.of())
+        : Set.of();
+  }
+
+  /** Like {@link #featuresOfConstant}, for classes: {@code PersonsPackage.Literals.PERSON}. */
+  Set<MetaclassId> classesOfConstant(JvmMember member) {
+    return classesByConstantName.getOrDefault(constantKeyOf(member), Set.of());
+  }
+
+  /** Returns the features that the expression stands for, or nothing if it isn't a constant. */
+  Set<FeatureId> featuresOf(XExpression expression) {
+    if (expression instanceof XAbstractFeatureCall call) {
+      if (call.getFeature() instanceof XVariableDeclaration variable && !variable.isWriteable()) {
+        return featuresOf(variable.getRight());
+      }
+      if (call.getFeature() instanceof JvmMember member) {
+        return featuresOfConstant(member);
+      }
+    }
+    return Set.of();
+  }
+
+  /** Returns the key of a member of a generated package interface, or an empty string. */
+  private static String constantKeyOf(JvmMember member) {
     JvmDeclaredType type = member.getDeclaringType();
     while (type.eContainer() instanceof JvmDeclaredType outerType) {
       type = outerType;
     }
     String name = member.getSimpleName();
-    if (!type.getSimpleName().endsWith("Package") || !name.contains("_")) {
-      return Set.of();
-    }
     if (member instanceof JvmOperation && name.startsWith("get")) {
       name = name.substring("get".length());
     } else if (!(member instanceof JvmField)) {
-      return Set.of();
+      return "";
     }
-    return featuresByConstantName.getOrDefault(constantKey(type.getPackageName(), name), Set.of());
+    return type.getSimpleName().endsWith("Package")
+        ? constantKey(type.getPackageName(), name) : "";
   }
 
   /** Generated names differ from the names in the metamodel in upper case and underscores. */
