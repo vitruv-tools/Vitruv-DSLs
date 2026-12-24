@@ -27,12 +27,17 @@ final class TestReactions {
 
   /** Parses the files together and returns the segment of the first one. */
   static ReactionsSegment parse(String... files) {
+    return parseAll(files).get(0);
+  }
+
+  /** Parses the files together and returns the segment of each one. */
+  static List<ReactionsSegment> parseAll(String... files) {
     List<Resource> resources = load(files);
     for (Resource resource : resources) {
       EcoreUtil2.resolveAll(resource);
       assertEquals(List.of(), resource.getErrors());
     }
-    return segmentOf(resources.get(0));
+    return resources.stream().map(TestReactions::segmentOf).toList();
   }
 
   /** Like {@link #parse(String...)}, for files whose references can't be resolved. */
