@@ -1,5 +1,6 @@
 package tools.vitruv.dsls.reactions.analysis;
 
+import static java.util.Collections.unmodifiableCollection;
 import static java.util.Collections.unmodifiableSet;
 import static java.util.Objects.requireNonNull;
 
@@ -58,7 +59,7 @@ public final class MetamodelIndex {
   private static final Set<ChangeKind> MANY_REFERENCE_KINDS =
       unmodifiableSet(EnumSet.of(ChangeKind.INSERTED_IN, ChangeKind.REMOVED_FROM));
 
-  private final Set<String> metamodels;
+  private final Map<String, EPackage> metamodels;
   private final Map<MetaclassId, EClass> classes;
   private final Map<MetaclassId, String> metamodelOfClass;
   private final Map<MetaclassId, Set<String>> namespacesOfClass;
@@ -69,11 +70,11 @@ public final class MetamodelIndex {
   private final Map<FeatureId, MetaclassId> containmentTypes;
 
   private MetamodelIndex(Collection<? extends EPackage> packages) {
-    Set<String> foundMetamodels = new LinkedHashSet<>();
+    Map<String, EPackage> foundMetamodels = new LinkedHashMap<>();
     Map<MetaclassId, EClass> foundClasses = new LinkedHashMap<>();
     collectClasses(packages, foundMetamodels, foundClasses);
     foundClasses.putIfAbsent(EOBJECT, EcorePackage.Literals.EOBJECT);
-    this.metamodels = unmodifiableSet(foundMetamodels);
+    this.metamodels = foundMetamodels;
     this.classes = foundClasses;
 
     this.metamodelOfClass = new LinkedHashMap<>();
@@ -81,7 +82,7 @@ public final class MetamodelIndex {
     this.supertypes = new LinkedHashMap<>();
     this.features = new LinkedHashMap<>();
     this.containmentTypes = new LinkedHashMap<>();
-    Set<String> allNamespaces = new LinkedHashSet<>(foundMetamodels);
+    Set<String> allNamespaces = new LinkedHashSet<>(foundMetamodels.keySet());
     Map<MetaclassId, Set<MetaclassId>> foundSubtypes = new LinkedHashMap<>();
     for (Map.Entry<MetaclassId, EClass> entry : classes.entrySet()) {
       MetaclassId id = entry.getKey();
@@ -131,7 +132,7 @@ public final class MetamodelIndex {
   }
 
   private static void collectClasses(Collection<? extends EPackage> packages,
-      Set<String> foundMetamodels, Map<MetaclassId, EClass> foundClasses) {
+      Map<String, EPackage> foundMetamodels, Map<MetaclassId, EClass> foundClasses) {
     Deque<EPackage> pendingRoots = new ArrayDeque<>();
     for (EPackage ePackage : packages) {
       pendingRoots.add(Metamodels.rootPackage(requireNonNull(ePackage, "metamodel")));
@@ -141,7 +142,7 @@ public final class MetamodelIndex {
       if (root.getNsURI() == null) {
         throw new IllegalArgumentException("package " + root.getName() + " has no namespace URI");
       }
-      if (!foundMetamodels.add(root.getNsURI())) {
+      if (foundMetamodels.putIfAbsent(root.getNsURI(), root) != null) {
         continue;
       }
       for (EClass eClass : classesIn(root)) {
@@ -239,7 +240,16 @@ public final class MetamodelIndex {
    * @return the namespace URIs of the root packages
    */
   public Set<String> metamodels() {
-    return metamodels;
+    return unmodifiableSet(metamodels.keySet());
+  }
+
+  /**
+   * Returns the root packages of the {@link #metamodels()}, in the same order.
+   *
+   * @return the root packages
+   */
+  public Collection<EPackage> rootPackages() {
+    return unmodifiableCollection(metamodels.values());
   }
 
   /**
