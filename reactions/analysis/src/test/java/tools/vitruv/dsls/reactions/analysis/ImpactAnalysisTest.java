@@ -316,6 +316,28 @@ class ImpactAnalysisTest {
   }
 
   @Test
+  void conflictThroughSeveralFallbacksShowsTheFirstOne() {
+    // reports of the same Reactions would differ otherwise
+    ReactionFootprint clear =
+        reaction("b", "Clear").on(CLASS_RENAMED).making(PERSON_RENAMED).build();
+    for (List<EClass> classes : List.of(List.of(PERSON, MALE, FEMALE),
+        List.of(MALE, FEMALE, PERSON), List.of(FEMALE, PERSON, MALE),
+        List.of(FEMALE, MALE, PERSON), List.of(MALE, PERSON, FEMALE))) {
+      ReactionFootprint unclear = reaction("a", "Unclear").on(CLASS_RENAMED)
+          .assuming(classes.stream().map(eClass -> fallback(renamed(eClass)))
+              .toArray(Fallback[]::new))
+          .build();
+      Conflict conflict = onlyConflictIn(SINGLE_STEP, unclear, clear);
+      assertEquals(renamed(classes.getFirst()), conflict.first().steps().getLast().change());
+    }
+  }
+
+  private static ChangeSignature renamed(EClass person) {
+    return ChangeSignature.ofFeature(
+        ChangeKind.ATTRIBUTE_REPLACED, person, ExampleNetwork.PERSON_NAME);
+  }
+
+  @Test
   void conflictThroughFallbackIsImpreciseAndComesLast() {
     Fallback fallback = fallback(MEMBER_RENAMED, FAMILY_RENAMED);
     ReactionFootprint unclear =

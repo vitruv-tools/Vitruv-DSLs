@@ -105,12 +105,11 @@ final class CommonChanges {
         .findFirst();
   }
 
-  /** Returns the different sets of changes that the fallbacks assume. */
+  /** Returns the different sets of changes that the fallbacks assume, in the order of the code. */
   private Stream<Set<ChangeSignature>> assumedBy(WriteFootprint writes) {
     return assumedSets.computeIfAbsent(writes, footprint -> {
-      Set<Set<ChangeSignature>> result = Collections.newSetFromMap(new IdentityHashMap<>());
-      footprint.fallbacks().forEach(fallback -> result.add(fallback.signatures()));
-      return List.copyOf(result);
+      Set<Set<ChangeSignature>> found = Collections.newSetFromMap(new IdentityHashMap<>());
+      return footprint.fallbacks().stream().map(Fallback::signatures).filter(found::add).toList();
     }).stream();
   }
 
