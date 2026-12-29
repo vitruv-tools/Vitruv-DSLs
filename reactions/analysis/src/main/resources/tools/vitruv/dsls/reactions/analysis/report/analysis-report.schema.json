@@ -1,0 +1,590 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Impact analysis report",
+  "description": "What the static impact analysis found out about the Reactions of a V-SUM. Entries that occur in several places are only written once, and other places refer to them by their position in the list. Properties that would be null, false or an empty list are left out unless they are required. Readers have to ignore properties they don't know, because later versions can add some without a new format version.",
+  "type": "object",
+  "required": [
+    "formatVersion",
+    "metamodels",
+    "segments",
+    "signatures",
+    "signatureSets",
+    "fallbacks",
+    "reactions",
+    "routines",
+    "edges",
+    "cycles",
+    "conflicts"
+  ],
+  "properties": {
+    "formatVersion": {
+      "description": "Changes when older readers can't read the report correctly any more.",
+      "const": 1
+    },
+    "metamodels": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/package"
+      },
+      "description": "The root packages of all metamodels that the V-SUM uses, and of the metamodels they depend on."
+    },
+    "segments": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/segment"
+      },
+      "description": "The reactions segments and their files."
+    },
+    "signatures": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/signature"
+      },
+      "description": "All change signatures that the report uses."
+    },
+    "signatureSets": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/signatureIndex"
+        }
+      },
+      "description": "Sets of signatures that are used in several places or are large. Their order matters: if several chains explain something equally well, it decides which one is reported."
+    },
+    "fallbacks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/fallback"
+      },
+      "description": "The places in the code where the analysis assumes every possible change, because it can't see which ones are made."
+    },
+    "reactions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/reaction"
+      },
+      "description": "The footprints of the reactions."
+    },
+    "routines": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/routine"
+      },
+      "description": "The footprints of the routines."
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/edge"
+      },
+      "description": "The reaction graph: which reactions can make which other reactions run."
+    },
+    "cycles": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/cycle"
+      },
+      "description": "Reactions that may trigger each other endlessly, the certain ones first."
+    },
+    "conflicts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/conflict"
+      },
+      "description": "Pairs of reactions that the same change triggers and that can make the same change, the certain ones first."
+    }
+  },
+  "$defs": {
+    "class": {
+      "description": "A class as nsURI#Class, with the namespace URI of the package that contains it.",
+      "type": "string",
+      "pattern": "^.*#[^#.]+$"
+    },
+    "feature": {
+      "description": "A feature as nsURI#Class.feature, with the class that declares it.",
+      "type": "string",
+      "pattern": "^.*#[^#.]+\\.[^#]+$"
+    },
+    "changeKind": {
+      "description": "A kind of change of the Reactions trigger language.",
+      "enum": [
+        "CREATED",
+        "DELETED",
+        "INSERTED_AS_ROOT",
+        "REMOVED_AS_ROOT",
+        "INSERTED_IN",
+        "REMOVED_FROM",
+        "REPLACED_AT",
+        "ATTRIBUTE_INSERTED",
+        "ATTRIBUTE_REMOVED",
+        "ATTRIBUTE_REPLACED"
+      ]
+    },
+    "signatureIndex": {
+      "description": "The position of an entry in signatures, starting with 0.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "signatureSetIndex": {
+      "description": "The position of an entry in signatureSets, starting with 0.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "fallbackIndex": {
+      "description": "The position of an entry in fallbacks, starting with 0.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "reactionIndex": {
+      "description": "The position of an entry in reactions, starting with 0.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "line": {
+      "description": "The line in the file of the segment, or 0 if it is unknown.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "triggerCheck": {
+      "description": "A check of a trigger that signatures can't express: a precondition (with ...), or that only some of the elements that a reference can hold are accepted.",
+      "enum": [
+        "PRECONDITION",
+        "ELEMENT_TYPE"
+      ]
+    },
+    "package": {
+      "description": "A package of a metamodel. It only contains what the analysis needs.",
+      "type": "object",
+      "required": [
+        "nsUri"
+      ],
+      "properties": {
+        "nsUri": {
+          "type": "string"
+        },
+        "classes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/metaclass"
+          }
+        },
+        "subpackages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/package"
+          }
+        }
+      }
+    },
+    "metaclass": {
+      "description": "A class of a metamodel.",
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "abstract": {
+          "type": "boolean"
+        },
+        "supertypes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/class"
+          },
+          "description": "The direct supertypes."
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/metamodelFeature"
+          },
+          "description": "The features that the class declares."
+        }
+      }
+    },
+    "metamodelFeature": {
+      "description": "An attribute, or a reference if it has a type.",
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/class"
+        },
+        "many": {
+          "type": "boolean"
+        },
+        "containment": {
+          "type": "boolean"
+        },
+        "opposite": {
+          "$ref": "#/$defs/feature"
+        }
+      }
+    },
+    "segment": {
+      "description": "A reactions segment.",
+      "type": "object",
+      "required": [
+        "name",
+        "file"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "file": {
+          "description": "The file name, or the path relative to the folder that was analyzed.",
+          "type": "string"
+        }
+      }
+    },
+    "signature": {
+      "description": "An abstract change. For the kinds that create, delete, or insert or remove a root, the class is the one of the element. For the others, it is the class of the element whose feature changes. A class stands for its subclasses as well, and a metamodel instead of a class for all its classes.",
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/changeKind"
+        },
+        "class": {
+          "$ref": "#/$defs/class"
+        },
+        "metamodel": {
+          "description": "The namespace URI of the metamodel.",
+          "type": "string"
+        },
+        "feature": {
+          "$ref": "#/$defs/feature"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "class"
+          ]
+        },
+        {
+          "required": [
+            "metamodel"
+          ]
+        }
+      ]
+    },
+    "fallback": {
+      "description": "A place in the code where the analysis assumes every possible change.",
+      "type": "object",
+      "required": [
+        "segment",
+        "line",
+        "code",
+        "reason",
+        "signatureSet"
+      ],
+      "properties": {
+        "segment": {
+          "type": "string"
+        },
+        "line": {
+          "$ref": "#/$defs/line"
+        },
+        "code": {
+          "type": "string"
+        },
+        "reason": {
+          "description": "UNKNOWN_CODE: a method is called that isn't part of the Reactions, or a volatile feature is written, whose setter the metamodel implements by hand. UNKNOWN_FEATURE: a feature is changed that isn't a constant. UNKNOWN_COLLECTION: a collection is changed that can be the value of several features.",
+          "enum": [
+            "UNKNOWN_CODE",
+            "UNKNOWN_FEATURE",
+            "UNKNOWN_COLLECTION"
+          ]
+        },
+        "signatureSet": {
+          "$ref": "#/$defs/signatureSetIndex"
+        }
+      }
+    },
+    "reaction": {
+      "description": "A reaction in a change propagation specification. An imported reaction has an entry for every specification it runs in.",
+      "type": "object",
+      "required": [
+        "specification",
+        "segment",
+        "name",
+        "line",
+        "triggers",
+        "reads",
+        "writes"
+      ],
+      "properties": {
+        "specification": {
+          "description": "The segment that the change propagation specification is generated for.",
+          "type": "string"
+        },
+        "segment": {
+          "description": "The segment that contains the reaction.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "line": {
+          "$ref": "#/$defs/line"
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/signatureIndex"
+          },
+          "description": "The changes that can make the reaction run."
+        },
+        "untypedKinds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/changeKind"
+          },
+          "description": "The kinds of change for which the trigger names neither a class nor a feature. For these, the reaction also runs for changes of other metamodels in the same transaction."
+        },
+        "ignoredChecks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/triggerCheck"
+          },
+          "description": "The checks of the trigger that the analysis ignores."
+        },
+        "reads": {
+          "$ref": "#/$defs/reads"
+        },
+        "writes": {
+          "$ref": "#/$defs/writes"
+        }
+      }
+    },
+    "routine": {
+      "description": "A routine in a change propagation specification.",
+      "type": "object",
+      "required": [
+        "specification",
+        "segment",
+        "name",
+        "line",
+        "reads",
+        "writes"
+      ],
+      "properties": {
+        "specification": {
+          "type": "string"
+        },
+        "segment": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "line": {
+          "$ref": "#/$defs/line"
+        },
+        "reads": {
+          "$ref": "#/$defs/reads"
+        },
+        "writes": {
+          "$ref": "#/$defs/writes"
+        }
+      }
+    },
+    "reads": {
+      "description": "What the code refers to or reads, including the routines it calls.",
+      "type": "object",
+      "required": [],
+      "properties": {
+        "classes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/class"
+          }
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/feature"
+          }
+        }
+      }
+    },
+    "writes": {
+      "description": "What the code changes, including the routines it calls.",
+      "type": "object",
+      "required": [],
+      "properties": {
+        "signatures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/signatureIndex"
+          },
+          "description": "The changes that follow from code the analysis understands."
+        },
+        "correspondences": {
+          "type": "array",
+          "items": {
+            "description": "A change of correspondences.",
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ADDED",
+                  "REMOVED"
+                ]
+              },
+              "tag": {
+                "description": "The tag, or an empty string for correspondences without one. If it is missing, the tag can be any.",
+                "type": "string"
+              }
+            }
+          }
+        },
+        "fallbacks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fallbackIndex"
+          }
+        }
+      }
+    },
+    "edge": {
+      "description": "A reaction that can make another one run.",
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "signatureSet"
+      ],
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/reactionIndex"
+        },
+        "to": {
+          "$ref": "#/$defs/reactionIndex"
+        },
+        "signatureSet": {
+          "$ref": "#/$defs/signatureSetIndex"
+        }
+      }
+    },
+    "cycle": {
+      "description": "Reactions that can all make each other run again. A reaction can stop the cycle, for example by checking whether a value is right already.",
+      "type": "object",
+      "required": [
+        "reactions",
+        "example"
+      ],
+      "properties": {
+        "reactions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reactionIndex"
+          },
+          "minItems": 1
+        },
+        "example": {
+          "$ref": "#/$defs/chain"
+        }
+      }
+    },
+    "conflict": {
+      "description": "Two reactions, the last ones of both chains, that can make the changes in the set.",
+      "type": "object",
+      "required": [
+        "first",
+        "second",
+        "signatureSet"
+      ],
+      "properties": {
+        "first": {
+          "$ref": "#/$defs/chain"
+        },
+        "second": {
+          "$ref": "#/$defs/chain"
+        },
+        "signatureSet": {
+          "$ref": "#/$defs/signatureSetIndex"
+        }
+      }
+    },
+    "chain": {
+      "description": "Explains how something can happen: the start change makes the first reaction run, whose change makes the second one run, and so on. It is certain if it has no imprecisions, although conditions in the code are always ignored.",
+      "type": "object",
+      "required": [
+        "steps"
+      ],
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/signatureIndex"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "description": "A reaction that runs, and the change it makes.",
+            "type": "object",
+            "required": [
+              "reaction"
+            ],
+            "properties": {
+              "reaction": {
+                "$ref": "#/$defs/reactionIndex"
+              },
+              "change": {
+                "$ref": "#/$defs/signatureIndex"
+              }
+            }
+          }
+        },
+        "imprecisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/imprecision"
+          },
+          "description": "Why the chain may never happen."
+        }
+      }
+    },
+    "imprecision": {
+      "description": "A reason why a chain may never happen. IGNORED_CHECK: the reaction only runs if the check of its trigger succeeds. OTHER_METAMODEL: it only runs if the transaction also changes one of its source metamodels. ASSUMED_CHANGE: the change is only assumed by the fallback.",
+      "type": "object",
+      "required": [
+        "type",
+        "reaction"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "IGNORED_CHECK",
+            "OTHER_METAMODEL",
+            "ASSUMED_CHANGE"
+          ]
+        },
+        "reaction": {
+          "$ref": "#/$defs/reactionIndex"
+        },
+        "check": {
+          "$ref": "#/$defs/triggerCheck"
+        },
+        "fallback": {
+          "$ref": "#/$defs/fallbackIndex"
+        }
+      }
+    }
+  }
+}
