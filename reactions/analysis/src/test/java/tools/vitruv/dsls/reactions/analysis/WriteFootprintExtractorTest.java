@@ -43,6 +43,11 @@ class WriteFootprintExtractorTest {
 
       """;
 
+  /** The factory can give a new NonRoot a generated ID. */
+  private static final Set<ChangeSignature> NON_ROOT_CREATED = Set.of(
+      ofElement(ChangeKind.CREATED, FIRST.getNonRoot()),
+      ofFeature(ChangeKind.ATTRIBUTE_REPLACED, FIRST.getNonRoot(), FIRST.getIdentified_Id()));
+
   /** What a NonRoot leaves if it is moved or removed: its container or its resource. */
   private static final Set<ChangeSignature> NON_ROOT_LEAVES = Set.of(
       ofFeature(ChangeKind.REPLACED_AT, FIRST.getRoot_SingleValuedContainmentEReference()),
@@ -133,11 +138,9 @@ class WriteFootprintExtractorTest {
   @Test
   void createBlockCreatesElements() {
     assertExact(
-        Set.of(ofElement(ChangeKind.CREATED, FIRST.getNonRoot()),
-            ofElement(ChangeKind.CREATED, SECOND.getRoot2()),
-            // a new Root2 has a generated ID
+        union(NON_ROOT_CREATED, Set.of(ofElement(ChangeKind.CREATED, SECOND.getRoot2()),
             ofFeature(ChangeKind.ATTRIBUTE_REPLACED, SECOND.getRoot2(),
-                SECOND.getIdentified2_Id2())),
+                SECOND.getIdentified2_Id2()))),
         footprintOfRoutine("""
             routine test() {
               create {
@@ -150,7 +153,7 @@ class WriteFootprintExtractorTest {
 
   @Test
   void factoryCreatesElement() {
-    assertExact(Set.of(ofElement(ChangeKind.CREATED, FIRST.getNonRoot())),
+    assertExact(NON_ROOT_CREATED,
         footprintOf("AllElementTypesFactory.eINSTANCE.createNonRoot"));
   }
 
