@@ -302,7 +302,7 @@
           "type": "string"
         },
         "reason": {
-          "description": "UNKNOWN_CODE: a method is called that isn't part of the Reactions. UNKNOWN_FEATURE: a feature is changed that isn't a constant. UNKNOWN_COLLECTION: a collection is changed that can be the value of several features.",
+          "description": "UNKNOWN_CODE: a method is called that isn't part of the Reactions, or a volatile feature is written, whose setter the metamodel implements by hand. UNKNOWN_FEATURE: a feature is changed that isn't a constant. UNKNOWN_COLLECTION: a collection is changed that can be the value of several features.",
           "enum": [
             "UNKNOWN_CODE",
             "UNKNOWN_FEATURE",
