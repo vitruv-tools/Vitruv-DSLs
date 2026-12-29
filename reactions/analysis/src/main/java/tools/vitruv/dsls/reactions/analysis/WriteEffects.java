@@ -11,21 +11,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.eclipse.emf.ecore.EAttribute;
-import org.eclipse.emf.ecore.EClass;
-import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
-import org.eclipse.emf.ecore.util.EcoreUtil;
 
 /**
  * Which changes Vitruvius can record when code makes a change, including the ones that the
  * generated code of the metamodels makes along with it: opposites and {@link DependentFeatures}
- * are updated, an inserted element leaves its old container, and a factory can set features.
+ * are updated, an inserted element leaves its old container, and a new element can get an ID.
  */
 final class WriteEffects {
   private final MetamodelIndex index;
   private final DependentFeatures dependentFeatures;
-  private final Map<MetaclassId, Set<ChangeSignature>> creating = new HashMap<>();
   private final Map<ChangedFeature, Set<ChangeSignature>> changing = new HashMap<>();
   private final Map<Set<MetaclassId>, ImmutableSet<ChangeSignature>> anythingFrom =
       new HashMap<>();
@@ -39,41 +35,20 @@ final class WriteEffects {
   }
 
   /**
-   * Creating an element of one of the classes with the factory of its metamodel. Vitruvius records
-   * the values that the element has from the start, such as a generated ID, like changes.
+   * Creating an element of one of the classes. Vitruvius records the values that the element has
+   * from the start like changes. These can be a generated ID, whether or not the factory that is
+   * registered during the analysis generates one, and values that the class calculates.
    */
   Set<ChangeSignature> creating(Collection<MetaclassId> classes) {
-    Set<ChangeSignature> result = new LinkedHashSet<>();
+    Set<ChangeSignature> result = elementChanges(ChangeKind.CREATED, classes);
     for (MetaclassId id : classes) {
-      result.addAll(creating.computeIfAbsent(id, this::creating));
+      EAttribute idAttribute = index.eClass(id).getEIDAttribute();
+      if (idAttribute != null) {
+        addEveryKind(result, FeatureId.of(idAttribute), id);
+      }
+      dependentFeatures.calculatedBy(id).forEach(feature -> addEveryKind(result, feature, id));
     }
     return result;
-  }
-
-  private Set<ChangeSignature> creating(MetaclassId id) {
-    Set<ChangeSignature> result = elementChanges(ChangeKind.CREATED, Set.of(id));
-    EClass eClass = index.eClass(id);
-    if (!eClass.isAbstract() && !eClass.isInterface()) {
-      try {
-        addNewElement(result, EcoreUtil.create(eClass));
-      } catch (RuntimeException e) {
-        // the factory may only work in an application, and then it can set any feature
-        result.addAll(index.signaturesOf(id));
-      }
-    }
-    return result;
-  }
-
-  private void addNewElement(Set<ChangeSignature> result, EObject element) {
-    MetaclassId id = MetaclassId.of(element.eClass());
-    result.add(elementChange(ChangeKind.CREATED, id));
-    for (EStructuralFeature feature : element.eClass().getEAllStructuralFeatures()) {
-      if (!feature.isDerived() && !feature.isTransient() && element.eIsSet(feature)) {
-        addEveryKind(result, FeatureId.of(feature), id);
-      }
-    }
-    dependentFeatures.calculatedBy(id).forEach(feature -> addEveryKind(result, feature, id));
-    element.eContents().forEach(content -> addNewElement(result, content));
   }
 
   /** Inserting an existing element of one of the classes as root, which can move it there. */

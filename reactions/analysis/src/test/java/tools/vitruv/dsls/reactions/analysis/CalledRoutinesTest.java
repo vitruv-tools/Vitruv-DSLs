@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.eclipse.emf.ecore.EClass;
 import org.junit.jupiter.api.Test;
 
@@ -47,19 +48,24 @@ class CalledRoutinesTest {
         + calls + " } }";
   }
 
-  /** Returns the signatures by "segment.name", with a "+" in front of overriding routines. */
-  private static Map<String, Set<ChangeSignature>> signaturesIn(String... files) {
+  /** Returns the creations by "segment.name", with a "+" in front of overriding routines. */
+  private static Map<String, Set<ChangeSignature>> creationsIn(String... files) {
     WriteFootprints footprints = new WriteFootprintExtractor(MetamodelIndex.of(List.of(METAMODEL)))
         .footprintsOf(TestReactions.parse(files));
     Map<String, Set<ChangeSignature>> result = new HashMap<>();
     footprints.reactions().forEach((reaction, footprint) -> assertEquals(null, result.put(
         reaction.getReactionsSegment().getName() + "." + reaction.getName(),
-        footprint.signatures())));
+        creationsOf(footprint))));
     footprints.routines().forEach((routine, footprint) -> assertEquals(null, result.put(
         (routine.getOverrideImportPath() == null ? "" : "+")
             + routine.getReactionsSegment().getName() + "." + routine.getName(),
-        footprint.signatures())));
+        creationsOf(footprint))));
     return result;
+  }
+
+  private static Set<ChangeSignature> creationsOf(WriteFootprint footprint) {
+    return footprint.signatures().stream()
+        .filter(change -> change.kind() == ChangeKind.CREATED).collect(Collectors.toSet());
   }
 
   @Test
@@ -69,7 +75,7 @@ class CalledRoutinesTest {
             "outer.first", Set.of(ROOT, NON_ROOT),
             "outer.second", Set.of(NON_ROOT),
             "outer.unused", Set.of(HELPER)),
-        signaturesIn(segment("outer", "",
+        creationsIn(segment("outer", "",
             reaction("Test", "first()"),
             routine("first", "Root", "second()"),
             routine("second", "NonRoot", ""),
@@ -82,7 +88,7 @@ class CalledRoutinesTest {
         Map.of("outer.first", Set.of(ROOT, NON_ROOT),
             "outer.second", Set.of(ROOT, NON_ROOT),
             "outer.self", Set.of(HELPER)),
-        signaturesIn(segment("outer", "",
+        creationsIn(segment("outer", "",
             routine("first", "Root", "second()"),
             routine("second", "NonRoot", "first()"),
             routine("self", "NonRootObjectContainerHelper", "self()"))));
@@ -94,7 +100,7 @@ class CalledRoutinesTest {
         Map.of("outer.Test", Set.of(ROOT, NON_ROOT),
             "middle.first", Set.of(ROOT, NON_ROOT),
             "base.second", Set.of(NON_ROOT)),
-        signaturesIn(
+        creationsIn(
             segment("outer", "import routines middle", reaction("Test", "first()")),
             segment("middle", "import base", routine("first", "Root", "second()")),
             segment("base", "", routine("second", "NonRoot", ""))));
@@ -107,7 +113,7 @@ class CalledRoutinesTest {
             "outer.Imported", Set.of(NON_ROOT),
             "outer.same", Set.of(ROOT),
             "base.same", Set.of(NON_ROOT)),
-        signaturesIn(
+        creationsIn(
             segment("outer", "import base using qualified names",
                 reaction("Own", "same()"),
                 reaction("Imported", "base.same()"),
@@ -126,14 +132,14 @@ class CalledRoutinesTest {
             "base.caller", Set.of(HELPER, ROOT, NON_ROOT),
             "base.hook", Set.of(ROOT),
             "+outer.hook", Set.of(NON_ROOT)),
-        signaturesIn(
+        creationsIn(
             segment("outer", "import base", routine("base::hook", "NonRoot", "")), base));
     // without the segment that overrides the routine, only the original runs
     assertEquals(
         Map.of("base.Shared", Set.of(HELPER, ROOT),
             "base.caller", Set.of(HELPER, ROOT),
             "base.hook", Set.of(ROOT)),
-        signaturesIn(base));
+        creationsIn(base));
   }
 
   @Test
@@ -143,7 +149,7 @@ class CalledRoutinesTest {
             "base.hook", Set.of(ROOT),
             "+middle.hook", Set.of(NON_ROOT),
             "+outer.hook", Set.of(HELPER)),
-        signaturesIn(
+        creationsIn(
             segment("outer", "import middle",
                 routine("middle.base::hook", "NonRootObjectContainerHelper", "")),
             segment("middle", "import base", routine("base::hook", "NonRoot", "")),

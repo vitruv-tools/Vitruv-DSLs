@@ -9,11 +9,8 @@ import static tools.vitruv.dsls.reactions.analysis.TestMetamodels.id;
 
 import java.util.List;
 import java.util.Set;
-import org.eclipse.emf.ecore.EClass;
-import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EcoreFactory;
-import org.eclipse.emf.ecore.impl.EFactoryImpl;
 import org.junit.jupiter.api.Test;
 
 /** Tests the changes that {@link WriteEffects} derives from the structure of the metamodels. */
@@ -94,53 +91,20 @@ class WriteEffectsTest {
   }
 
   @Test
-  void createdElementHasTheValuesThatItsFactorySets() {
+  void createdElementCanHaveGeneratedId() {
     var ecore = TestMetamodels.createPackage("ids", "http://vitruv.tools/analysis/test/ids");
-    var part = TestMetamodels.createClass(ecore, "Part", false);
-    var id = TestMetamodels.createAttribute(part, "id", false);
+    var identified = TestMetamodels.createClass(ecore, "Identified", true);
+    var id = TestMetamodels.createAttribute(identified, "id", false);
+    id.setID(true);
+    var part = TestMetamodels.createClass(ecore, "Part", false, identified);
     TestMetamodels.createAttribute(part, "label", false);
-    var whole = TestMetamodels.createClass(ecore, "Whole", false, part);
-    var parts = TestMetamodels.createReference(whole, "parts", part, true, true);
-    ecore.setEFactoryInstance(new EFactoryImpl() {
-      @Override
-      public EObject create(EClass eClass) {
-        EObject created = super.create(eClass);
-        created.eSet(id, "generated");
-        if (eClass == whole) {
-          created.eSet(parts, List.of(create(part)));
-        }
-        return created;
-      }
-    });
-    WriteEffects withFactory = new WriteEffects(MetamodelIndex.of(List.of(ecore)));
+    var other = TestMetamodels.createClass(ecore, "Other", false);
+    WriteEffects withIds = new WriteEffects(MetamodelIndex.of(List.of(ecore)));
     assertEquals(
         Set.of(ofElement(ChangeKind.CREATED, part),
-            ofFeature(ChangeKind.ATTRIBUTE_REPLACED, id)),
-        withFactory.creating(Set.of(id(part))));
-    assertEquals(
-        Set.of(ofElement(ChangeKind.CREATED, whole),
-            ofFeature(ChangeKind.ATTRIBUTE_REPLACED, whole, id),
-            ofFeature(ChangeKind.INSERTED_IN, parts),
-            ofFeature(ChangeKind.REMOVED_FROM, parts),
-            ofElement(ChangeKind.CREATED, part),
-            ofFeature(ChangeKind.ATTRIBUTE_REPLACED, id)),
-        withFactory.creating(Set.of(id(whole))));
-  }
-
-  @Test
-  void factoryThatFailsCanSetEveryFeature() {
-    var ecore = TestMetamodels.createPackage("broken", "http://vitruv.tools/analysis/test/broken");
-    var part = TestMetamodels.createClass(ecore, "Part", false);
-    TestMetamodels.createAttribute(part, "id", false);
-    ecore.setEFactoryInstance(new EFactoryImpl() {
-      @Override
-      public EObject create(EClass eClass) {
-        throw new IllegalStateException("the metamodel is not set up");
-      }
-    });
-    MetamodelIndex index = MetamodelIndex.of(List.of(ecore));
-    assertEquals(index.signaturesOf(id(part)),
-        new WriteEffects(index).creating(Set.of(id(part))));
+            ofFeature(ChangeKind.ATTRIBUTE_REPLACED, part, id),
+            ofElement(ChangeKind.CREATED, other)),
+        withIds.creating(Set.of(id(part), id(other))));
   }
 
   @Test
