@@ -175,7 +175,7 @@ final class CodeAnalyzer {
     Set<MetaclassId> values =
         KnownLibraries.removesOnly(operation) ? Set.of() : classesIn(arguments);
     for (CollectionOrigins.Origin origin : origins.known()) {
-      signatures.addAll(effects.writing(
+      addWriting(call, origin.feature(), effects.writing(
           origin.feature(), origin.owners(), values, !KnownLibraries.addsOnly(operation)));
     }
     if (origins.isUnknown()) {
@@ -222,7 +222,16 @@ final class CodeAnalyzer {
     Set<MetaclassId> owners = classesIn(call.getActualReceiver());
     Set<MetaclassId> values = classesIn(call.getActualArguments());
     for (FeatureId feature : features) {
-      signatures.addAll(effects.writing(feature, owners, values, true));
+      addWriting(call, feature, effects.writing(feature, owners, values, true));
+    }
+  }
+
+  private void addWriting(
+      XAbstractFeatureCall call, FeatureId feature, Set<ChangeSignature> changes) {
+    if (effects.isUnknownCode(feature)) {
+      addFallback(call, Fallback.Reason.UNKNOWN_CODE, changes);
+    } else {
+      signatures.addAll(changes);
     }
   }
 
