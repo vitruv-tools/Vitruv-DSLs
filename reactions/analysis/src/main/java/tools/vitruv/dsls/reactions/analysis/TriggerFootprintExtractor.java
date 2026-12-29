@@ -8,7 +8,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import org.eclipse.emf.ecore.EClass;
-import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
@@ -32,7 +31,6 @@ import tools.vitruv.dsls.reactions.language.ModelAttributeRemovedChange;
 import tools.vitruv.dsls.reactions.language.ModelAttributeReplacedChange;
 import tools.vitruv.dsls.reactions.language.ModelElementChange;
 import tools.vitruv.dsls.reactions.language.toplevelelements.Reaction;
-import tools.vitruv.dsls.reactions.language.toplevelelements.ReactionsImport;
 import tools.vitruv.dsls.reactions.language.toplevelelements.ReactionsSegment;
 import tools.vitruv.dsls.reactions.language.toplevelelements.Trigger;
 
@@ -73,7 +71,8 @@ public final class TriggerFootprintExtractor {
    */
   public List<TriggerFootprint> footprintsOf(ReactionsSegment segment) {
     requireNonNull(segment, "segment");
-    requireResolvableImports(segment);
+    References.requireResolvableImports(
+        ReactionsImportsHelper.getReactionsImportHierarchy(segment).values(), false);
     Set<String> sourceMetamodels = sourceMetamodelsOf(segment);
     List<TriggerFootprint> result = new ArrayList<>();
     for (Reaction reaction : ReactionsImportsHelper.getIncludedReactions(segment).keySet()) {
@@ -82,24 +81,10 @@ public final class TriggerFootprintExtractor {
     return List.copyOf(result);
   }
 
-  /** The import resolution of the language skips imports that can't be resolved. */
-  private static void requireResolvableImports(ReactionsSegment segment) {
-    for (ReactionsSegment included
-        : ReactionsImportsHelper.getReactionsImportHierarchy(segment).values()) {
-      for (ReactionsImport reactionsImport : included.getReactionsImports()) {
-        if (!reactionsImport.isRoutinesOnly()
-            && !ReactionsImportsHelper.isResolvable(reactionsImport)) {
-          throw new IllegalArgumentException(
-              "an import of the reactions segment " + included.getName() + " can't be resolved");
-        }
-      }
-    }
-  }
-
   private Set<String> sourceMetamodelsOf(ReactionsSegment segment) {
     Set<String> result = new LinkedHashSet<>();
     for (MetamodelImport source : segment.getFromMetamodels()) {
-      EPackage ePackage = requireResolved(source.getPackage(), "source metamodel");
+      EPackage ePackage = References.requireResolved(source.getPackage(), "source metamodel");
       String metamodel = Metamodels.rootPackage(ePackage).getNsURI();
       if (!index.metamodels().contains(metamodel)) {
         throw new IllegalArgumentException("unknown metamodel " + metamodel);
@@ -154,7 +139,7 @@ public final class TriggerFootprintExtractor {
       ChangeKind kind, MetaclassReference elementType, Set<String> sourceMetamodels) {
     Set<ChangeSignature> result = new LinkedHashSet<>();
     if (elementType != null) {
-      result.add(ChangeSignature.ofElement(kind, classOf(elementType)));
+      result.add(ChangeSignature.ofElement(kind, References.classOf(elementType, index)));
     } else {
       for (String metamodel : sourceMetamodels) {
         result.add(ChangeSignature.ofAnyElement(kind, metamodel));
@@ -166,8 +151,8 @@ public final class TriggerFootprintExtractor {
   /** Returns no signature if Vitruvius never records this kind of change for the feature. */
   private Set<ChangeSignature> featureSignatures(
       ChangeKind kind, MetaclassReference changedClass, EStructuralFeature changedFeature) {
-    FeatureId id = FeatureId.of(requireResolved(changedFeature, "feature"));
-    EClass eClass = classOf(changedClass);
+    FeatureId id = FeatureId.of(References.requireResolved(changedFeature, "feature"));
+    EClass eClass = References.classOf(changedClass, index);
     if (!index.changeKindsOf(id).contains(kind)) {
       return Set.of();
     }
@@ -183,7 +168,7 @@ public final class TriggerFootprintExtractor {
         && change.getElementType() != null
         && change.getChangeType() instanceof ElementReferenceChangeType referenceChange) {
       EReference reference = referenceChange.getFeature().getFeature();
-      MetaclassId expected = MetaclassId.of(classOf(change.getElementType()));
+      MetaclassId expected = MetaclassId.of(References.classOf(change.getElementType(), index));
       if (!index.isSubtypeOf(MetaclassId.of(reference.getEReferenceType()), expected)) {
         result.add(TriggerImprecision.ELEMENT_TYPE);
       }
@@ -212,20 +197,5 @@ public final class TriggerFootprintExtractor {
       case ModelAttributeReplacedChange replaced -> ChangeKind.ATTRIBUTE_REPLACED;
       default -> throw new IllegalArgumentException("unknown kind of attribute change " + change);
     };
-  }
-
-  /** Returns the class in the index that the trigger refers to. */
-  private EClass classOf(MetaclassReference reference) {
-    if (requireResolved(reference.getMetaclass(), "class") instanceof EClass eClass) {
-      return index.eClass(MetaclassId.of(eClass));
-    }
-    throw new IllegalArgumentException(reference.getMetaclass().getName() + " is not a class");
-  }
-
-  private static <T extends EObject> T requireResolved(T element, String description) {
-    if (element == null || element.eIsProxy()) {
-      throw new IllegalArgumentException("the " + description + " can't be resolved");
-    }
-    return element;
   }
 }
