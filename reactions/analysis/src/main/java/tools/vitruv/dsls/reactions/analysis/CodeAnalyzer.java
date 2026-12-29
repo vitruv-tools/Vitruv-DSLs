@@ -13,7 +13,6 @@ import org.eclipse.xtext.common.types.JvmConstructor;
 import org.eclipse.xtext.common.types.JvmDeclaredType;
 import org.eclipse.xtext.common.types.JvmField;
 import org.eclipse.xtext.common.types.JvmIdentifiableElement;
-import org.eclipse.xtext.common.types.JvmMember;
 import org.eclipse.xtext.common.types.JvmOperation;
 import org.eclipse.xtext.common.types.JvmTypeReference;
 import org.eclipse.xtext.nodemodel.INode;
@@ -24,7 +23,6 @@ import org.eclipse.xtext.xbase.XConstructorCall;
 import org.eclipse.xtext.xbase.XExpression;
 import org.eclipse.xtext.xbase.XNullLiteral;
 import org.eclipse.xtext.xbase.XStringLiteral;
-import org.eclipse.xtext.xbase.XVariableDeclaration;
 import org.eclipse.xtext.xbase.XbasePackage;
 import org.eclipse.xtext.xbase.typesystem.IBatchTypeResolver;
 import org.eclipse.xtext.xbase.typesystem.IResolvedTypes;
@@ -32,8 +30,8 @@ import org.eclipse.xtext.xbase.typesystem.references.LightweightTypeReference;
 import tools.vitruv.dsls.reactions.language.toplevelelements.CreateBlock;
 
 /**
- * Finds the changes that the code of one routine or reaction makes. The order of the code and the
- * conditions in it are ignored.
+ * Finds the changes that the code of one routine or reaction makes and what it reads. The order of
+ * the code and the conditions in it are ignored.
  */
 final class CodeAnalyzer {
   private static final String RUNTIME = "tools.vitruv.dsls.reactions.runtime.";
@@ -48,6 +46,7 @@ final class CodeAnalyzer {
   private final String segment;
   private final EObject code;
   private final IResolvedTypes types;
+  private final ReadAnalyzer reads;
 
   private final Set<ChangeSignature> signatures = new LinkedHashSet<>();
   private final Set<CorrespondenceChange> correspondenceChanges = new LinkedHashSet<>();
@@ -74,6 +73,7 @@ final class CodeAnalyzer {
     this.code = code;
     this.types = ((XtextResource) code.eResource()).getResourceServiceProvider()
         .get(IBatchTypeResolver.class).resolveTypes(code);
+    this.reads = new ReadAnalyzer(index, api, this::classesIn);
   }
 
   /** Analyzes the code, including the code that only runs to find out if the rest has to. */
@@ -86,8 +86,10 @@ final class CodeAnalyzer {
         case XAbstractFeatureCall call -> analyzeCall(call);
         default -> {}
       }
+      reads.add(element);
     }
-    return new CodeEffects(signatures, correspondenceChanges, fallbacks, calls);
+    return new CodeEffects(
+        signatures, correspondenceChanges, fallbacks, reads.footprint(), calls);
   }
 
   private void analyzeConstructor(XConstructorCall call) {
@@ -193,7 +195,7 @@ final class CodeAnalyzer {
       signatures.addAll(effects.creating(classesIn(call)));
     } else if ((name.equals("eSet") || name.equals("eUnset"))
         && operation.getDeclaringType().getPackageName().equals("org.eclipse.emf.ecore")) {
-      Set<FeatureId> features = constantFeaturesOf(call.getActualArguments().get(0));
+      Set<FeatureId> features = api.featuresOf(call.getActualArguments().get(0));
       if (features.isEmpty()) {
         addFallback(call, Fallback.Reason.UNKNOWN_FEATURE,
             effects.changingAnythingFrom(classesIn(receiverAndArgumentsOf(call))));
@@ -203,19 +205,6 @@ final class CodeAnalyzer {
     } else {
       addUnknownCode(call, receiverAndArgumentsOf(call));
     }
-  }
-
-  /** Returns the features that the expression stands for, or nothing if it isn't a constant. */
-  private Set<FeatureId> constantFeaturesOf(XExpression expression) {
-    if (expression instanceof XAbstractFeatureCall call) {
-      if (call.getFeature() instanceof XVariableDeclaration variable && !variable.isWriteable()) {
-        return constantFeaturesOf(variable.getRight());
-      }
-      if (call.getFeature() instanceof JvmMember member) {
-        return api.featuresOfConstant(member);
-      }
-    }
-    return Set.of();
   }
 
   private void addWriting(Set<FeatureId> features, XAbstractFeatureCall call) {
