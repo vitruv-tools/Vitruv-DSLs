@@ -118,7 +118,7 @@ final class TestMetamodels {
     return eClass;
   }
 
-  private static EAttribute createAttribute(EClass owner, String name, boolean many) {
+  static EAttribute createAttribute(EClass owner, String name, boolean many) {
     EAttribute attribute = EcoreFactory.eINSTANCE.createEAttribute();
     attribute.setName(name);
     attribute.setEType(EcorePackage.Literals.ESTRING);

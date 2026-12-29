@@ -11,32 +11,76 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.eclipse.emf.ecore.EAttribute;
+import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 
 /**
- * Which changes Vitruvius can record when code makes a change, including the ones EMF makes along
- * with it: opposites are updated, and an inserted element leaves its old container.
+ * Which changes Vitruvius can record when code makes a change, including the ones that the
+ * generated code of the metamodels makes along with it: opposites and {@link DependentFeatures}
+ * are updated, an inserted element leaves its old container, and a factory can set features.
  */
 final class WriteEffects {
   private final MetamodelIndex index;
+  private final DependentFeatures dependentFeatures;
+  private final Map<MetaclassId, Set<ChangeSignature>> creating = new HashMap<>();
+  private final Map<ChangedFeature, Set<ChangeSignature>> changing = new HashMap<>();
   private final Map<Set<MetaclassId>, ImmutableSet<ChangeSignature>> anythingFrom =
       new HashMap<>();
 
+  /** A feature that changes on an element of a class. */
+  private record ChangedFeature(FeatureId id, MetaclassId owner) {}
+
   WriteEffects(MetamodelIndex index) {
     this.index = index;
+    this.dependentFeatures = new DependentFeatures(index);
   }
 
-  /** Creating an element of one of the classes. */
+  /**
+   * Creating an element of one of the classes with the factory of its metamodel. Vitruvius records
+   * the values that the element has from the start, such as a generated ID, like changes.
+   */
   Set<ChangeSignature> creating(Collection<MetaclassId> classes) {
-    return elementChanges(ChangeKind.CREATED, classes);
+    Set<ChangeSignature> result = new LinkedHashSet<>();
+    for (MetaclassId id : classes) {
+      result.addAll(creating.computeIfAbsent(id, this::creating));
+    }
+    return result;
+  }
+
+  private Set<ChangeSignature> creating(MetaclassId id) {
+    Set<ChangeSignature> result = elementChanges(ChangeKind.CREATED, Set.of(id));
+    EClass eClass = index.eClass(id);
+    if (!eClass.isAbstract() && !eClass.isInterface()) {
+      try {
+        addNewElement(result, EcoreUtil.create(eClass));
+      } catch (RuntimeException e) {
+        // the factory may only work in an application, and then it can set any feature
+        result.addAll(index.signaturesOf(id));
+      }
+    }
+    return result;
+  }
+
+  private void addNewElement(Set<ChangeSignature> result, EObject element) {
+    MetaclassId id = MetaclassId.of(element.eClass());
+    result.add(elementChange(ChangeKind.CREATED, id));
+    for (EStructuralFeature feature : element.eClass().getEAllStructuralFeatures()) {
+      if (!feature.isDerived() && !feature.isTransient() && element.eIsSet(feature)) {
+        addEveryKind(result, FeatureId.of(feature), id);
+      }
+    }
+    dependentFeatures.calculatedBy(id).forEach(feature -> addEveryKind(result, feature, id));
+    element.eContents().forEach(content -> addNewElement(result, content));
   }
 
   /** Inserting an existing element of one of the classes as root, which can move it there. */
   Set<ChangeSignature> insertingAsRoot(Collection<MetaclassId> classes) {
     Set<ChangeSignature> result = elementChanges(ChangeKind.INSERTED_AS_ROOT, classes);
     classes.forEach(id -> addLeavingItsContainer(result, id));
-    return result;
+    return withDependentFeatures(result);
   }
 
   /**
@@ -49,11 +93,21 @@ final class WriteEffects {
       addLeavingItsContainer(result, id);
       addDeletion(result, id);
     }
-    return result;
+    return withDependentFeatures(result);
   }
 
   /**
-   * Writing a feature.
+   * Returns whether writing the feature runs code that the analysis can't see. EMF generates none
+   * for volatile features, so their setters are written by hand and can change other features
+   * instead, like {@code MultiplicityElement.lower} in UML, which creates an element for the value.
+   */
+  boolean isUnknownCode(FeatureId id) {
+    return index.feature(id).isVolatile();
+  }
+
+  /**
+   * Writing a feature. If this {@linkplain #isUnknownCode runs unknown code}, it can change
+   * everything that can be reached from the element and the values.
    *
    * @param id the feature
    * @param owners the classes of the changed element
@@ -61,6 +115,51 @@ final class WriteEffects {
    * @param dropsValues whether old values can get lost, unlike when a value is added to a list
    */
   Set<ChangeSignature> writing(FeatureId id, Collection<MetaclassId> owners,
+      Collection<MetaclassId> values, boolean dropsValues) {
+    if (isUnknownCode(id)) {
+      Set<MetaclassId> classes = new LinkedHashSet<>(ownersOf(id, owners));
+      classes.addAll(values);
+      return changingAnythingFrom(classes);
+    }
+    return withDependentFeatures(writingOnly(id, owners, values, dropsValues));
+  }
+
+  /** Adds the changes of the features that change along with the ones that the changes affect. */
+  private Set<ChangeSignature> withDependentFeatures(Set<ChangeSignature> changes) {
+    Set<ChangeSignature> result = new LinkedHashSet<>(changes);
+    Set<ChangedFeature> found = new LinkedHashSet<>();
+    changes.forEach(change -> addDependentFeatures(found, change));
+    Deque<ChangedFeature> pending = new ArrayDeque<>(found);
+    while (!pending.isEmpty()) {
+      Set<ChangeSignature> dependent = changing.computeIfAbsent(pending.poll(), changed ->
+          writingOnly(changed.id(), Set.of(changed.owner()), typeOf(changed.id()), true));
+      Set<ChangedFeature> next = new LinkedHashSet<>();
+      for (ChangeSignature change : dependent) {
+        if (result.add(change)) {
+          addDependentFeatures(next, change);
+        }
+      }
+      next.stream().filter(found::add).forEach(pending::add);
+    }
+    return result;
+  }
+
+  private void addDependentFeatures(Set<ChangedFeature> result, ChangeSignature change) {
+    if (change.feature() != null) {
+      for (FeatureId linked : dependentFeatures.linkedTo(change.feature())) {
+        narrow(Set.of(change.eClass()), linked.declaringClass())
+            .forEach(owner -> result.add(new ChangedFeature(linked, owner)));
+      }
+    }
+  }
+
+  private Set<MetaclassId> typeOf(FeatureId id) {
+    return index.feature(id) instanceof EReference reference
+        ? Set.of(MetaclassId.of(reference.getEReferenceType())) : Set.of();
+  }
+
+  /** Writing a feature that EMF generates the code for, without {@link DependentFeatures}. */
+  private Set<ChangeSignature> writingOnly(FeatureId id, Collection<MetaclassId> owners,
       Collection<MetaclassId> values, boolean dropsValues) {
     Set<ChangeSignature> result = new LinkedHashSet<>();
     for (MetaclassId owner : ownersOf(id, owners)) {
