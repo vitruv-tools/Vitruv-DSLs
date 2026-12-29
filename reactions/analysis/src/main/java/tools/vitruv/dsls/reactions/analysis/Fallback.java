@@ -22,7 +22,8 @@ public record Fallback(
   public enum Reason {
     /**
      * The code calls a method that isn't part of the Reactions and that receives or returns model
-     * elements, such as a utility method or an operation of the metamodel.
+     * elements, such as a utility method or an operation of the metamodel. Writing a volatile
+     * feature counts as well, because its setter is written by hand and can change other features.
      */
     UNKNOWN_CODE,
     /** The code calls {@code eSet} or {@code eUnset} with a feature that isn't a constant. */

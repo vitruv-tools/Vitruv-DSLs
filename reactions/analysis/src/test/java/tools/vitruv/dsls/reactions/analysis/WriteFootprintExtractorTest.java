@@ -134,7 +134,10 @@ class WriteFootprintExtractorTest {
   void createBlockCreatesElements() {
     assertExact(
         Set.of(ofElement(ChangeKind.CREATED, FIRST.getNonRoot()),
-            ofElement(ChangeKind.CREATED, SECOND.getRoot2())),
+            ofElement(ChangeKind.CREATED, SECOND.getRoot2()),
+            // a new Root2 has a generated ID
+            ofFeature(ChangeKind.ATTRIBUTE_REPLACED, SECOND.getRoot2(),
+                SECOND.getIdentified2_Id2())),
         footprintOfRoutine("""
             routine test() {
               create {
@@ -235,6 +238,33 @@ class WriteFootprintExtractorTest {
         ofFeature(ChangeKind.INSERTED_IN, ecore.getEPackage_ESubpackages())));
     assertTrue(footprint.signatures().contains(
         ofFeature(ChangeKind.REPLACED_AT, ecore.getEPackage_ESuperPackage())));
+  }
+
+  @Test
+  void settingVolatileFeatureIsFallback() {
+    // EMF generates no code for them: this setter changes the generic type of the attribute
+    EcorePackage ecore = EcorePackage.eINSTANCE;
+    MetamodelIndex index = MetamodelIndex.of(List.of(ecore));
+    var segment = TestReactions.parse("""
+        import "%s" as ecore
+
+        reactions: testSegment
+        in reaction to changes in ecore
+        execute actions in ecore
+
+        routine test(ecore::EAttribute changed, ecore::EDataType type) {
+          update { changed.EType = type }
+        }
+        """.formatted(EcorePackage.eNS_URI));
+    Fallback fallback = onlyFallbackOf(new WriteFootprintExtractor(index).footprintsOf(segment)
+        .routines().values().iterator().next());
+    assertEquals(Fallback.Reason.UNKNOWN_CODE, fallback.reason());
+    assertEquals("changed.EType = type", fallback.code());
+    assertTrue(fallback.signatures().containsAll(List.of(
+        ofFeature(ChangeKind.REPLACED_AT, ecore.getEAttribute(), ecore.getETypedElement_EType()),
+        ofFeature(ChangeKind.REPLACED_AT, ecore.getEAttribute(),
+            ecore.getETypedElement_EGenericType()),
+        ofElement(ChangeKind.CREATED, ecore.getEGenericType()))));
   }
 
   @Test
