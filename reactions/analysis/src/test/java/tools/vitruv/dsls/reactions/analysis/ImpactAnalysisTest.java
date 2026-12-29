@@ -305,12 +305,13 @@ class ImpactAnalysisTest {
         reaction("a", "General").on(CLASS_RENAMED).making(created(PERSON)).build();
     ReactionFootprint specific =
         reaction("a", "Specific").on(CLASS_RENAMED).making(created(MALE)).build();
-    ReactionFootprint unrelated =
-        reaction("a", "Unrelated").on(CLASS_RENAMED).making(created(FEMALE)).build();
     Conflict conflict = onlyConflictIn(SINGLE_STEP, general, specific);
     assertEquals(Set.of(created(MALE)), conflict.changes());
     assertEquals(created(PERSON), conflict.first().steps().getLast().change());
     assertEquals(created(MALE), conflict.second().steps().getLast().change());
+
+    ReactionFootprint unrelated =
+        reaction("a", "Unrelated").on(CLASS_RENAMED).making(created(FEMALE)).build();
     assertEquals(List.of(), analysisOf(specific, unrelated).conflicts(SINGLE_STEP));
   }
 
